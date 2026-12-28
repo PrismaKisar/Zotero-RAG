@@ -84,10 +84,16 @@ button { cursor: pointer; }
 .history button.open { padding-right: 34px; }
 .history button.open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .history li.active button.open { background: var(--hover); font-weight: 500; }
-.history .remove { position: absolute; right: 4px; top: 5px; width: 28px; height: 28px; border: 0; border-radius: 8px; background: none; color: var(--muted); display: none; place-items: center; }
-.history li:hover .remove, .history li:focus-within .remove, .history li.active .remove { display: grid; }
-.history .remove:hover { color: var(--text); background: var(--line); }
-.history .remove svg { width: 15px; height: 15px; }
+.history .more { position: absolute; right: 4px; top: 5px; width: 28px; height: 28px; border: 0; border-radius: 8px; background: none; color: var(--muted); display: none; place-items: center; }
+.history li:hover .more, .history li:focus-within .more, .history li.active .more, .history li.picked .more { display: grid; }
+.history .more:hover, .history li.picked .more { color: var(--text); background: var(--line); }
+.history li.picked button.open { background: var(--hover); }
+.history input { width: 100%; height: 38px; padding: 0 9px; border: 1px solid var(--faint); border-radius: 10px; background: var(--raised); font-size: 14px; outline: none; }
+.menu { position: fixed; inset: auto; margin: 0; width: 168px; padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--text); box-shadow: var(--shadow-lg); }
+.menu button { display: block; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: none; text-align: left; font-size: 14px; }
+.menu button:hover, .menu button:focus-visible { background: var(--hover); outline: none; }
+.menu hr { margin: 5px 10px; border: 0; border-top: 1px solid var(--line); }
+.menu .danger { color: var(--danger); }
 
 .chat { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 .topbar { display: flex; align-items: center; gap: 4px; padding: 8px 10px; height: 52px; flex: none; }
@@ -206,6 +212,8 @@ dialog[open] { animation: rise .2s ease both; }
 .modal { width: min(440px, calc(100vw - 32px)); border-radius: 16px; }
 .modal form { display: grid; gap: 14px; padding: 22px; }
 .modal h3, .sheet h3 { margin: 0; font-size: 17px; font-weight: 600; }
+.modal .btn.danger { background: color-mix(in srgb, var(--danger) 12%, transparent); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+.modal .btn.danger:hover { background: color-mix(in srgb, var(--danger) 22%, transparent); }
 .hint { font-size: 13px; color: var(--muted); margin: 2px 0 0; }
 select, input[type=search] {
   height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--raised); font-size: 14px; font-weight: 400; min-width: 0;
@@ -281,6 +289,7 @@ footer.row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px
   <symbol id="i-open" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></symbol>
   <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="m9 11-6 6v3h9l3-3M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></symbol>
   <symbol id="i-wordmark" viewBox="0 0 42 12"><path class="spark-edge" d="M1 9L1 11L3 11L3 9Z"/><path class="spark-edge" d="M9 3L11 3L11 1L9 1Z"/><path class="spark-edge" d="M3 4L1 4L1 5L0 5L0 6L1 6L1 7L3 7L3 8L5 8L5 10L6 10L6 12L8 12L8 10L9 10L9 8L11 8L11 7L12 7L12 6L11 6L11 5L9 5L9 4L7 4L7 2L6 2L6 0L4 0L4 2L3 2Z"/><path class="spark-core" d="M3 5L1 5L1 6L3 6L3 7L5 7L5 8L6 8L6 10L8 10L8 8L9 8L9 7L11 7L11 6L9 6L9 5L7 5L7 4L6 4L6 2L4 2L4 4L3 4Z"/><path d="M21 1L16 1L16 2L21 2ZM21 3L22 3L22 2L21 2ZM15 2L15 9L16 9L16 2ZM19 6L21 6L21 9L22 9L22 5L19 5ZM25 10L25 1L24 1L24 10ZM16 10L21 10L21 9L16 9ZM27 1L27 2L28 2L28 1ZM31 4L34 4L34 3L31 3ZM28 3L27 3L27 10L28 10ZM30 4L30 6L31 6L31 4ZM31 7L34 7L34 6L31 6ZM34 7L34 9L35 9L35 7ZM30 9L31 9L31 8L30 8ZM31 10L34 10L34 9L31 9ZM38 1L37 1L37 10L38 10L38 7L39 7L39 6L38 6ZM41 4L42 4L42 3L41 3ZM34 5L35 5L35 4L34 4ZM40 5L41 5L41 4L40 4ZM40 5L39 5L39 6L40 6ZM39 8L40 8L40 7L39 7ZM40 9L41 9L41 8L40 8ZM41 10L42 10L42 9L41 9Z"/></symbol>
 </svg>
@@ -352,10 +361,16 @@ footer.row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px
   </footer>
 </dialog>
 
+<div class="menu" id="chat-menu" popover>
+  <button data-rename autofocus>Rename</button>
+  <hr>
+  <button class="danger" data-delete>Delete</button>
+</div>
+
 <dialog class="modal" id="confirm">
   <form method="dialog">
     <div><h3></h3><p class="hint"></p></div>
-    <footer class="row"><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok"></button></footer>
+    <footer class="row"><button class="btn" value="cancel">Cancel</button><button class="btn danger" value="ok"></button></footer>
   </form>
 </dialog>
 
@@ -641,17 +656,58 @@ function renderHistory() {
   $("#history-label").hidden = !chats.length;
   $("#history").replaceChildren(...chats.map((chat) => {
     const open = el("button", { className: "nav-item open", onclick: () => openChat(chat) }, el("span", { textContent: chat.title }));
-    const remove = el("button", { className: "remove", ariaLabel: "Delete chat", title: "Delete chat", onclick: async () => {
-      try {
-        await api(`/api/chats/${chat.id}`, { method: "DELETE" });
-      } catch (error) {
-        return toast(`Could not delete the chat: ${error.message}`, "error");
-      }
-      chats = chats.filter((c) => c !== chat);
-      if (chat === current) newChat(); else renderHistory();
-    } }, icon("x"));
-    return el("li", { className: chat === current ? "active" : "" }, open, remove);
+    const more = el("button", { className: "more", ariaLabel: `Options for ${chat.title}`, title: "Options",
+                                popoverTargetElement: $("#chat-menu") }, icon("more"));
+    const row = el("li", { className: chat === current ? "active" : "" }, open, more);
+    more.onclick = () => aimMenu(chat, row, more);
+    return row;
   }));
+}
+
+/** Point the one chat menu at a row; the button's popover target then opens or closes it. */
+function aimMenu(chat, row, more) {
+  const menu = $("#chat-menu"), { left, bottom } = more.getBoundingClientRect();
+  menu.style.left = `${left}px`;
+  menu.style.top = `${Math.min(bottom + 4, innerHeight - 108)}px`;
+  menu.onbeforetoggle = (event) => row.classList.toggle("picked", event.newState === "open");
+  $("[data-rename]", menu).onclick = () => { menu.hidePopover(); renameChat(chat, row); };
+  $("[data-delete]", menu).onclick = () => { menu.hidePopover(); deleteChat(chat); };
+}
+
+/** Edit the title in its row: Enter or leaving the field saves, Escape cancels. */
+function renameChat(chat, row) {
+  const input = el("input", { value: chat.title, ariaLabel: "Chat title" });
+  let open = true;
+  const finish = (keep) => {
+    if (!open) return;
+    open = false;
+    const title = input.value.trim();
+    if (keep && title && title !== chat.title) {
+      chat.title = title;
+      save(chat);
+      if (chat === current) $("#chat-title").textContent = title;
+    }
+    renderHistory();
+  };
+  input.onblur = () => finish(true);
+  input.onkeydown = (event) => {
+    if (event.key === "Enter" && !event.isComposing) finish(true);
+    else if (event.key === "Escape") finish(false);
+  };
+  row.replaceChildren(input);
+  input.select();
+}
+
+async function deleteChat(chat) {
+  if (busy && chat === current) return toast("Wait for the current answer to finish.");
+  if (!await confirmAction("Delete this chat?", `“${chat.title}” will be deleted. This cannot be undone.`, "Delete")) return;
+  try {
+    await api(`/api/chats/${chat.id}`, { method: "DELETE" });
+  } catch (error) {
+    return toast(`Could not delete the chat: ${error.message}`, "error");
+  }
+  chats = chats.filter((c) => c !== chat);
+  if (chat === current) newChat(); else renderHistory();
 }
 
 function openChat(chat) {
