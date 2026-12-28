@@ -81,6 +81,14 @@ def _paragraph_content(p_elem: ET.Element) -> tuple[str, list[tuple[str, str]], 
     return ' '.join(text for text, _ in sentences), sentences, page_number
 
 
+def grobid_is_alive(grobid_url: str) -> bool:
+    """Quick health check for the GROBID service."""
+    try:
+        return requests.get(f"{grobid_url}/api/isalive", timeout=5).status_code == 200
+    except requests.RequestException:
+        return False
+
+
 class PDFProcessor:
     """Handles PDF parsing and text extraction using GROBID."""
 
@@ -111,14 +119,6 @@ class PDFProcessor:
 
         logger.info(f"Initialized PDFProcessor with folder: {self.tei_cache_dir}")
     
-    def is_alive(self) -> bool:
-        """Quick health check for the GROBID service."""
-        try:
-            resp = requests.get(f"{self.grobid_url}/api/isalive", timeout=5)
-            return resp.status_code == 200
-        except requests.RequestException:
-            return False
-        
     def remove_tei_cache(self, pdf_hash: str) -> bool:
         """Remove the cached TEI XML for a given PDF hash.
 
@@ -216,7 +216,7 @@ class PDFProcessor:
     def _run_grobid(self, pdf_path: str) -> bytes | None:
         """GROBID's TEI for the PDF, or None if it produced none; ConnectionError if it is down."""
         # Only check GROBID availability if we need to parse (cache miss)
-        if not self.is_alive():
+        if not grobid_is_alive(self.grobid_url):
             message = (
                 f"GROBID service not reachable at {self.grobid_url}. "
                 "Start GROBID and retry."

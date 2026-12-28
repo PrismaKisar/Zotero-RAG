@@ -16,11 +16,10 @@ A question-answering system for your uploaded PDFs or Zotero library featuring a
 
 ## Requirements
 
-- Python 3.11+
+- Docker, which runs GROBID
+- uv, to run the app natively (it installs Python 3.11+ if missing)
 - Zotero (with local PDF storage) **OR** PDF files on your device
-- GROBID server (Docker)
-- Qdrant server (Docker), only for the benchmarks: the app embeds its index
-- Ollama server (Docker), only for the benchmarks' generative reader
+- For the benchmarks only, Qdrant and Ollama: `docker compose --profile benchmark up -d qdrant ollama`
 - PyTorch with MPS/CUDA support (optional, CPU works too)
 
 ## Project Structure
@@ -67,6 +66,8 @@ A question-answering system for your uploaded PDFs or Zotero library featuring a
 │   ├── folder.yaml          # Folder source, for PDF upload workflows
 │   └── highlight_colors.html # Swatch reference for the highlight_color key
 │
+├── zotero-rag.command       # Launcher: GROBID in Docker, the app natively
+├── docker-compose.yml       # The app and GROBID; the benchmarks' services in a profile
 ├── pyproject.toml           # Poetry dependencies
 ├── README.md                # This file
 └── LICENSE                  # GPL v3.0 license
@@ -82,32 +83,32 @@ A question-answering system for your uploaded PDFs or Zotero library featuring a
 
 ## Installation
 
-### 1. Clone & Setup Environment
-
 ```bash
-git clone https://github.com/eliroc98/zoteroRAG.git
-cd zoteroRAG
-uv sync
+git clone https://github.com/PrismaKisar/Zotero-RAG.git
+cd Zotero-RAG
 ```
 
-### 2. Start GROBID Service
+Then start it in one of two ways. The first start downloads a few GB
+(dependencies, GROBID, models); the page shows what is ready and what is not.
+
+### Mac: double-click
+
+With [Docker Desktop](https://www.docker.com/products/docker-desktop/) and
+[uv](https://docs.astral.sh/uv/getting-started/installation/) installed,
+double-click `zotero-rag.command`. It starts Docker, GROBID and the app, and opens
+the page. The app runs natively, so it uses the Apple GPU, which Docker cannot.
+
+`./zotero-rag.command stop` stops the app and GROBID. The script also works on
+Linux from a terminal, with Docker already running.
+
+### Any system: Docker
 
 ```bash
-docker run -d -p 8070:8070 grobid/grobid:latest
+docker compose up
 ```
 
-Verify it's running:
-```bash
-curl http://localhost:8070/api/isalive
-```
-
-### 3. Run the App
-
-```bash
-uv run uvicorn zotero_rag.app.server:app --port 8501
-```
-
-Then navigate to `http://localhost:8501`
+Then open `http://localhost:8501`. To index a Zotero library, first uncomment the
+two Zotero lines in `docker-compose.yml`; uploading PDFs needs no change.
 
 ## Usage
 
@@ -129,6 +130,7 @@ moves it elsewhere (the Docker image sets it to a mounted volume).
 
 ### Library
 
+- With no PDFs yet, the page offers **Connect Zotero** and **Upload PDFs** once GROBID is ready
 - **Upload**: drop PDFs anywhere on the page, or use the clip next to the question box
 - **Zotero**: open Library in the sidebar, pick a collection (or the whole library) and index it
 - Library also filters the indexed PDFs, removes the selected ones, or clears the index

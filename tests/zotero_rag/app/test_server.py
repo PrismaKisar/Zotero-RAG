@@ -89,6 +89,16 @@ def test_collection_labels_spell_the_full_path_and_query_by_name():
     assert labels == {"Whole library": None, "ML": "ML", "ML / NLP": "NLP", "ML / NLP / QA": "QA"}
 
 
+@pytest.mark.parametrize("alive", [True, False])
+def test_status_reports_grobid_without_waiting_for_the_pipeline(client, monkeypatch, alive):
+    asked = []
+    monkeypatch.setattr(server, "grobid_is_alive", lambda url: asked.append(url) or alive)
+    with server.LOCK:  # held while the models load
+        assert client.get("/api/status").json() == {"grobid": alive}
+    assert asked == [server.state["config"].grobid_url]
+    assert server.state["rag"] is None
+
+
 def test_library_lists_titles_and_removes_them(client):
     assert client.get("/api/library").json() == {"titles": ["Paper"], "consistent": True}
     report = client.post("/api/library/remove", json={"titles": ["Paper", "Ghost"]}).json()

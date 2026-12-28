@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 
 from zotero_rag.answering.highlighter import answers_by_pdf, highlight_pdf
 from zotero_rag.app.chat_store import ChatStore
+from zotero_rag.ingest.pdf_processor import grobid_is_alive
 from zotero_rag.ingest.pdf_utils import sanitize_filename
 from zotero_rag.ingest.zotero_db import ZoteroDatabase
 from zotero_rag.models import Answer, Reference, from_stored
@@ -260,6 +261,12 @@ async def unavailable(request, error):
     """Services down or the pipeline failing: a message the page can show, the traceback in the log."""
     logging.getLogger(__name__).error("%s %s failed", request.method, request.url.path, exc_info=error)
     return JSONResponse({"detail": str(error)}, status_code=503)
+
+
+@app.get("/api/status")
+def status() -> dict[str, bool]:
+    """Whether PDFs can be parsed. No lock and no pipeline: it answers while the models load."""
+    return {"grobid": grobid_is_alive(state["config"].grobid_url)}
 
 
 @app.get("/api/library")

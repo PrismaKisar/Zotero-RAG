@@ -6,6 +6,7 @@ import pytest
 
 from zotero_rag.ingest.pdf_processor import (
     PDFProcessor,
+    grobid_is_alive,
     reference_from_tei,
     section_type,
 )
@@ -17,6 +18,13 @@ TEI = "http://www.tei-c.org/ns/1.0"
 @pytest.fixture
 def processor(tmp_path):
     return PDFProcessor(output_base_dir=str(tmp_path))
+
+
+def test_without_grobid_a_pdf_fails_with_what_to_do(processor):
+    processor.grobid_url = "http://localhost:1"  # nothing listens there
+    assert not grobid_is_alive(processor.grobid_url)
+    with pytest.raises(ConnectionError, match="Start GROBID"):
+        processor._run_grobid("paper.pdf")
 
 
 def test_sections_are_named_from_their_heading():

@@ -6,7 +6,7 @@ Zotero library. This ingests the PDFs already downloaded for a golden set
 pdf_hash Qdrant ended up assigning to each paper_id, needed to score retrieval
 rankings against that set's golden_set_aligned.jsonl (see benchmark/README.md).
 
-Requires GROBID and Qdrant running (docker-compose up).
+Requires GROBID and Qdrant running (docker compose up -d grobid qdrant).
 
 Each split gets its own Qdrant collection via --qdrant-collection-suffix, and the
 two corpora of a split share it: retrieval is library-wide, and a library holds

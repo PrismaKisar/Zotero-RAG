@@ -111,6 +111,8 @@ button { cursor: pointer; }
 }
 .welcome { text-align: center; animation: rise .3s ease both; position: relative; }
 .welcome h1 { margin: 0; font: 500 32px/1.25 var(--serif); letter-spacing: -.01em; }
+.welcome .notes { justify-items: center; margin-top: 14px; color: var(--muted); }
+.steps { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 18px; }
 .fine button.link { border: 0; background: none; padding: 0; font: inherit; text-decoration: underline; text-underline-offset: 3px; color: var(--text); }
 
 /* Messages */
@@ -391,6 +393,7 @@ const STAGES = { rerank: "Ranking passages", read: "Reading", pdf: "Parsing PDFs
 
 // ---- State: chats and the library both live on the server ----------
 let chats = [], current = null, titles = null, busy = false;  // titles: null until the library answers
+let grobid = null;  // whether GROBID answers; null until checked
 const save = (chat) => api(`/api/chats/${chat.id}`, { method: "PUT", json: { title: chat.title, items: chat.items } })
   .catch((error) => toast(`Could not save the chat: ${error.message}`, "error"));
 
@@ -453,16 +456,34 @@ function confirmAction(title, text, action) {
 const thread = $("#thread");
 const scrollDown = () => requestAnimationFrame(() => ($("#scroller").scrollTop = $("#scroller").scrollHeight));
 
-/** The empty chat: a heading over the composer, and the library's state in the line under it. */
+/** What is ready and what is not, as notices. A library that failed to load has the banner instead. */
+function services() {
+  const report = [];
+  if (titles === null) report.push({ level: "info", text: "Loading the models: the first time they are downloaded" });
+  else if (!$("#banner")) report.push({ level: "success", text: "Models ready" });
+  report.push(grobid === null ? { level: "info", text: "Checking GROBID, which reads the PDFs" }
+    : grobid ? { level: "success", text: "GROBID ready" }
+    : { level: "warning", text: "GROBID is not answering: it takes a minute to start, then you can add PDFs" });
+  return notes(report);
+}
+
+/** The empty chat: a heading over the composer, the first steps until there are papers, and a line under it. */
 function welcome() {
-  const [heading, ...line] = titles === null ? ["Getting ready", "Loading the models…"]
+  const [heading, ...line] = titles === null ? ["Getting ready"]
     : titles.length ? ["What are you looking for in your papers?", `${plural(titles.length, "PDF")} in your library · `,
                        el("button", { className: "link", textContent: "manage", onclick: openLibrary })]
-    : ["Start with a few papers", "Drop PDFs anywhere, use the clip, or ",
-       el("button", { className: "link", textContent: "index a Zotero collection", onclick: openLibrary })];
+    : ["Start with a few papers", "You can also drop PDFs anywhere on this page."];
   $("#fine").replaceChildren(...line);
-  return el("div", { className: "welcome" }, el("h1", { textContent: heading }));
+  const box = el("div", { className: "welcome" }, el("h1", { textContent: heading }));
+  if (!titles?.length || grobid === false) box.append(services());
+  if (titles?.length === 0) box.append(el("div", { className: "steps" },
+    el("button", { className: "btn primary", textContent: "Connect Zotero", disabled: grobid === false, onclick: openLibrary }),
+    el("button", { className: "btn", textContent: "Upload PDFs", disabled: grobid === false, onclick: () => $("#attach").click() })));
+  return box;
 }
+
+/** Redraw the empty chat; an exchange on screen, even a failed one, is left alone. */
+const refreshWelcome = () => { if ($(".chat").classList.contains("empty")) renderThread(); };
 
 const DISCLAIMER = "Answers are passages quoted from your PDFs: check them in context.";
 
@@ -718,6 +739,7 @@ $("#composer").onsubmit = (event) => {
 function index(sources, url, payload) {
   if (busy) return toast("Wait for the current operation to finish.");
   $("#library").close();
+  if (grobid === false) return toast("GROBID is not running yet: PDFs can be added once it is ready.", "error");
   exchange(fileChips(sources), "Preparing", async (body, update) => {
     const report = await stream(url, payload, update);
     record({ kind: "index", sources, report }, `Added ${sources.length === 1 ? sources[0] : plural(sources.length, "PDF")}`);
@@ -773,7 +795,17 @@ async function loadLibrary() {
   $("#count").textContent = titles.length || "";
   $("#library-count").textContent = plural(titles.length, "PDF");
   renderLibrary();
-  if (!current) renderThread();
+  refreshWelcome();
+}
+
+/** Check GROBID until it answers: the launcher opens the page before it has started. */
+async function watchGrobid() {
+  const before = grobid;
+  try {
+    grobid = (await api("/api/status")).grobid;
+  } catch { grobid = false; }
+  if (grobid !== before) refreshWelcome();
+  if (!grobid) setTimeout(watchGrobid, 3000);
 }
 
 function showBanner(error) {
@@ -883,6 +915,7 @@ async function loadChats() {
 
 renderThread();
 loadLibrary();
+watchGrobid();
 loadChats();
 question.focus();
 </script>

@@ -20,8 +20,10 @@ services:
     ports:
       - "8070:8070"
 
-  qdrant:  # for the benchmarks only: the app embeds its index, in ./output/qdrant
+  # For the benchmarks only: started by name, or both with `--profile benchmark`.
+  qdrant:  # the app embeds its index, in ./output/qdrant
     image: qdrant/qdrant
+    profiles: [benchmark]
     ports:
       - "6333:6333"
     volumes:
@@ -29,6 +31,7 @@ services:
 
   ollama:
     image: ollama/ollama
+    profiles: [benchmark]
     ports:
       - "11434:11434"
     volumes:
