@@ -4,7 +4,7 @@ import json
 import types
 from typing import ClassVar
 
-import fitz
+import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
@@ -69,7 +69,7 @@ def events(response):
 
 
 def pdf(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page()
     path = str(tmp_path / "paper.pdf")
     doc.save(path)
@@ -77,7 +77,7 @@ def pdf(tmp_path):
 
 
 def test_the_page_and_its_icons_are_served(client):
-    assert "<title>Zotero RAG</title>" in client.get("/").text
+    assert "<title>Glisk</title>" in client.get("/").text
     for path in ("/favicon.ico", "/brand/logo.svg", "/brand/apple-touch-icon.png"):
         assert client.get(path).status_code == 200, path
 
@@ -87,6 +87,15 @@ def test_collection_labels_spell_the_full_path_and_query_by_name():
                                        {"id": 2, "name": "NLP", "parent_id": 1},
                                        {"id": 3, "name": "QA", "parent_id": 2}])
     assert labels == {"Whole library": None, "ML": "ML", "ML / NLP": "NLP", "ML / NLP / QA": "QA"}
+
+
+def test_models_are_listed_and_removed_without_the_pipeline(client, monkeypatch):
+    model = {"name": "m", "role": "Search", "size": 5}
+    monkeypatch.setattr(server.model_cache, "downloaded", lambda: [model])
+    monkeypatch.setattr(server.model_cache, "remove", lambda: 5)
+    assert client.get("/api/models").json() == [model]
+    assert client.delete("/api/models").json() == {"freed": 5}
+    assert server.state["rag"] is None
 
 
 @pytest.mark.parametrize("alive", [True, False])

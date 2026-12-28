@@ -6,14 +6,14 @@ import tempfile
 from collections import defaultdict
 from collections.abc import Iterable
 
-import fitz  # PyMuPDF
+import pymupdf
 
 from zotero_rag.models import Answer
 
 logger = logging.getLogger(__name__)
 
 
-def _boxes(sentence_coords: list[str]) -> list[tuple[int, fitz.Rect]]:
+def _boxes(sentence_coords: list[str]) -> list[tuple[int, pymupdf.Rect]]:
     """(page index, rect) of every well-formed GROBID box "page,x,y,w,h".
 
     GROBID numbers pages from 1 and separates the boxes of one sentence with ";".
@@ -24,7 +24,7 @@ def _boxes(sentence_coords: list[str]) -> list[tuple[int, fitz.Rect]]:
             page, x, y, width, height = (float(v) for v in group.split(",")[:5])
         except ValueError:
             continue
-        boxes.append((int(page) - 1, fitz.Rect(x, y, x + width, y + height)))
+        boxes.append((int(page) - 1, pymupdf.Rect(x, y, x + width, y + height)))
     return boxes
 
 
@@ -60,7 +60,7 @@ def highlight_pdf(answers: list[Answer], output_path: str) -> str | None:
 
     try:
         source_pdf = output_path if os.path.exists(output_path) else answers[0].pdf_path
-        doc = fitz.open(source_pdf)
+        doc = pymupdf.open(source_pdf)
         for answer in answers:
             noted_pages = set()
             for page_number, rect in _boxes(answer.sentence_coords):

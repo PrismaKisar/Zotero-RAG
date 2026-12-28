@@ -1,5 +1,5 @@
 [project]
-name = "zotero-rag"
+name = "glisk"
 version = "0.1.0"
 description = "RAG pipeline for Q&A and PDF highlighting over a Zotero library"
 readme = "README.md"
@@ -15,7 +15,8 @@ dependencies = [
     "numpy (>=2.4.1,<3)",
     "requests (>=2.32.0,<3)",
     "grobid-client-python (>=0.1.4,<0.2)",
-    "torch (>=2.10.0,<3)",
+    # Later versions drop torch.jit.script, which transformers 4 needs to load the DeBERTa reader.
+    "torch (>=2.10.0,<2.14)",
     "pyyaml (>=6.0,<7)",
     "sentencepiece (>=0.2.1,<0.3)",
     "protobuf (>=3.20,<6)",
@@ -27,10 +28,20 @@ dependencies = [
     "uvicorn (>=0.54.0,<1)",
     "python-multipart (>=0.0.9,<0.1)",
     "platformdirs>=4.13.0",
+    "jdk4py (>=21,<22)",
+    "huggingface-hub (>=0.36,<1)",
 ]
 
-[tool.uv]
-package = false
+[project.scripts]
+glisk = "zotero_rag.app.launcher:main"
+
+[build-system]
+requires = ["uv_build>=0.10,<0.11"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "zotero_rag"
+module-root = ""
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

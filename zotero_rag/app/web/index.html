@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-<title>Zotero RAG</title>
+<title>Glisk</title>
 <link rel="icon" href="favicon.ico" sizes="48x48">
 <link rel="icon" href="brand/logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="brand/apple-touch-icon.png">
@@ -238,6 +238,9 @@ footer.row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px
 .pdfs .check:checked::after { width: 5px; height: 8px; }
 .pdfs .none { padding: 40px 10px; text-align: center; color: var(--muted); font-size: 14px; }
 .warn { font-size: 13px; color: var(--warning); margin: 0 0 8px; }
+.models { padding-bottom: 12px !important; font-size: 13px; }
+.models ul { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 4px; color: var(--muted); }
+.models li { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
 .sheet footer { display: flex; justify-content: space-between; gap: 8px; padding: 12px 22px 18px; border-top: 1px solid var(--line); }
 .sheet footer #clear { margin-right: auto; }
 .drop-overlay {
@@ -287,7 +290,7 @@ footer.row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px
 <div class="app" id="app">
   <aside class="sidebar">
     <div class="side-head">
-      <img class="logo" src="brand/logo.svg" alt=""><span>Zotero RAG</span>
+      <img class="logo" src="brand/logo.svg" alt=""><span>Glisk</span>
       <button class="btn plain icon" data-toggle-sidebar aria-label="Close sidebar" title="Close sidebar"><svg><use href="#i-panel"/></svg></button>
     </div>
     <button class="nav-item" data-new-chat><svg><use href="#i-edit"/></svg>New chat</button>
@@ -337,6 +340,13 @@ footer.row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px
   </section>
   <section><p class="warn" id="inconsistent" hidden>Some indexed PDFs are missing from the cache: remove and re-add them to open or highlight them.</p></section>
   <ul class="pdfs" id="pdfs"></ul>
+  <section class="models" id="models" hidden>
+    <details>
+      <summary><svg><use href="#i-chevron"/></svg><span></span></summary>
+      <ul></ul>
+      <button class="btn small danger" id="remove-models">Remove models</button>
+    </details>
+  </section>
   <footer>
     <button class="btn plain danger" id="clear">Clear library</button>
     <button class="btn" id="remove" disabled>Remove selected</button>
@@ -860,9 +870,33 @@ async function loadCollections() {
   }
 }
 
+const gigabytes = (bytes) => `${(bytes / 1e9).toFixed(1)} GB`;
+
+async function loadModels() {
+  const box = $("#models");
+  try {
+    const models = await api("/api/models");
+    box.hidden = !models.length;
+    $("summary span", box).textContent = `Models on this computer: ${gigabytes(models.reduce((sum, model) => sum + model.size, 0))}`;
+    $("ul", box).replaceChildren(...models.map((model) => el("li", {},
+      el("span", { textContent: `${model.role} · ${model.name.split("/").pop()}` }), el("span", { textContent: gigabytes(model.size) }))));
+  } catch { box.hidden = true; }
+}
+
+$("#remove-models").onclick = async () => {
+  if (!await confirmAction("Remove the models?", "They keep working until you close the app. The next start downloads them again.", "Remove")) return;
+  try {
+    toast(`Freed ${gigabytes((await api("/api/models", { method: "DELETE" })).freed)}.`, "success");
+  } catch (error) {
+    toast(`Removal failed: ${error.message}`, "error");
+  }
+  loadModels();
+};
+
 function openLibrary() {
   $("#library").showModal();
   loadCollections();
+  loadModels();
 }
 
 $("#zotero-button").onclick = () => {

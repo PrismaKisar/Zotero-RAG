@@ -5,7 +5,7 @@ Serves ``web/index.html`` and the JSON API it calls. The long operations (ask,
 index) stream newline-delimited JSON: progress events, then one ``done`` or
 ``error`` event.
 
-Run with: uv run uvicorn server:app --app-dir zotero_rag
+Run with: uv run glisk
 """
 
 import functools
@@ -28,6 +28,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from zotero_rag.answering.highlighter import answers_by_pdf, highlight_pdf
+from zotero_rag.app import model_cache
 from zotero_rag.app.chat_store import ChatStore
 from zotero_rag.ingest.pdf_processor import grobid_is_alive
 from zotero_rag.ingest.pdf_utils import sanitize_filename
@@ -252,7 +253,7 @@ async def lifespan(app: FastAPI):
         state["rag"].qdrant_manager.close()
 
 
-app = FastAPI(title="Zotero RAG", docs_url="/api/docs", openapi_url="/api/openapi.json",
+app = FastAPI(title="Glisk", docs_url="/api/docs", openapi_url="/api/openapi.json",
               lifespan=lifespan)
 
 
@@ -267,6 +268,18 @@ async def unavailable(request, error):
 def status() -> dict[str, bool]:
     """Whether PDFs can be parsed. No lock and no pipeline: it answers while the models load."""
     return {"grobid": grobid_is_alive(state["config"].grobid_url)}
+
+
+@app.get("/api/models")
+def models() -> list[dict]:
+    """The downloaded models and their size. No lock: it answers while they load."""
+    return model_cache.downloaded()
+
+
+@app.delete("/api/models")
+def remove_models() -> dict[str, int]:
+    with LOCK:  # not while they are being downloaded
+        return {"freed": model_cache.remove()}
 
 
 @app.get("/api/library")

@@ -16,8 +16,9 @@ A question-answering system for your uploaded PDFs or Zotero library featuring a
 
 ## Requirements
 
-- Docker, which runs GROBID
-- uv, to run the app natively (it installs Python 3.11+ if missing)
+- [uv](https://docs.astral.sh/uv/getting-started/installation/), which installs the app and the Python it needs
+- A free Hugging Face account, to download the search model (its licence has to be accepted once)
+- About 6 GB of disk: 3.6 GB of models, the rest libraries and GROBID
 - Zotero (with local PDF storage) **OR** PDF files on your device
 - For the benchmarks only, Qdrant and Ollama: `docker compose --profile benchmark up -d qdrant ollama`
 - PyTorch with MPS/CUDA support (optional, CPU works too)
@@ -47,7 +48,9 @@ A question-answering system for your uploaded PDFs or Zotero library featuring a
 │   │   ├── hybrid_reader.py    # Benchmark reader: generative choice, extractive span
 │   │   └── highlighter.py      # PDF annotation using coordinates
 │   └── app/                    # The ways in
+│       ├── launcher.py         # The glisk command: starts GROBID and the app
 │       ├── server.py           # Web API, serves web/index.html
+│       ├── model_cache.py      # Size and removal of the downloaded models
 │       ├── chat_store.py       # Chats and answers in SQLite
 │       ├── run_from_config.py  # Programmatic YAML config runner
 │       └── web/                # Chat-style page (HTML, CSS, JS; no build step), favicon, brand/ logos
@@ -66,9 +69,10 @@ A question-answering system for your uploaded PDFs or Zotero library featuring a
 │   ├── folder.yaml          # Folder source, for PDF upload workflows
 │   └── highlight_colors.html # Swatch reference for the highlight_color key
 │
-├── zotero-rag.command       # Launcher: GROBID in Docker, the app natively
+├── packaging/               # How the GROBID archive the command downloads is built
+├── glisk.command            # Double-click launcher for a clone, on a Mac
 ├── docker-compose.yml       # The app and GROBID; the benchmarks' services in a profile
-├── pyproject.toml           # Poetry dependencies
+├── pyproject.toml           # Dependencies and the glisk command
 ├── README.md                # This file
 └── LICENSE                  # GPL v3.0 license
 
@@ -77,38 +81,59 @@ A question-answering system for your uploaded PDFs or Zotero library featuring a
 ├── pdf_cache/              # {hash}.pdf, the indexed PDFs
 ├── tei_cache/              # {hash}.tei.xml, GROBID's output
 ├── qdrant/                 # the index (embedded Qdrant)
-├── logs/                   # app.log, rotated at 10 MB, one previous generation kept
+├── logs/                   # app.log, rotated at 10 MB, one previous generation kept; grobid.log
+├── grobid-0.9.0/           # GROBID, downloaded by the glisk command
 └── zotero_rag.db           # chats and the answers they highlight from (SQLite)
 ```
 
 ## Installation
 
+On macOS or Linux, with uv installed:
+
 ```bash
-git clone https://github.com/PrismaKisar/Zotero-RAG.git
-cd Zotero-RAG
+uv tool install git+https://github.com/PrismaKisar/Zotero-RAG.git
+glisk
 ```
 
-Then start it in one of two ways. The first start downloads a few GB
-(dependencies, GROBID, models); the page shows what is ready and what is not.
+`glisk` starts GROBID and the app and opens the page; Ctrl+C stops both. No
+Docker and no Java to install. The first start guides you through the Hugging Face
+licence and downloads GROBID and the models; the page shows what is ready.
 
-### Mac: double-click
+| Command | |
+|---|---|
+| `glisk` | start the app |
+| `glisk models` | list the downloaded models and the disk they take |
+| `glisk models remove` | delete them, after asking (also in the page, under Library) |
+| `uv tool upgrade glisk` | update |
 
-With [Docker Desktop](https://www.docker.com/products/docker-desktop/) and
-[uv](https://docs.astral.sh/uv/getting-started/installation/) installed,
-double-click `zotero-rag.command`. It starts Docker, GROBID and the app, and opens
-the page. The app runs natively, so it uses the Apple GPU, which Docker cannot.
+From a clone of the repository, `uv run glisk` does the same, as does
+double-clicking `glisk.command` on a Mac.
 
-`./zotero-rag.command stop` stops the app and GROBID. The script also works on
-Linux from a terminal, with Docker already running.
+### Uninstalling
 
-### Any system: Docker
+```bash
+glisk models remove
+uv tool uninstall glisk
+```
+
+In this order: uninstalling leaves the models on disk. Your papers, the index, the
+chats and GROBID stay in the data folder (`glisk --help` prints where it is). Delete
+that folder too to remove everything; the chats and the index cannot be recovered.
+
+### With Docker
+
+GROBID does not run natively on Windows. There, or to keep everything in
+containers, clone the repository and run:
 
 ```bash
 docker compose up
 ```
 
-Then open `http://localhost:8501`. To index a Zotero library, first uncomment the
-two Zotero lines in `docker-compose.yml`; uploading PDFs needs no change.
+Then open `http://localhost:8501`. The app container needs a Hugging Face token
+with access to [the search model](https://huggingface.co/google/embeddinggemma-300m):
+put `HF_TOKEN=...` in a `.env` file next to `docker-compose.yml`. To index a Zotero
+library, first uncomment the two Zotero lines in `docker-compose.yml`; uploading
+PDFs needs no change.
 
 ## Usage
 
@@ -116,7 +141,7 @@ two Zotero lines in `docker-compose.yml`; uploading PDFs needs no change.
 
 The page has no settings: the pipeline's values are fixed, measured on the
 benchmarks (`zotero_rag/settings.py`), and so are the models they are calibrated
-on. GROBID is found at `GROBID_URL`. The index is embedded Qdrant storage in
+on. GROBID is found at `GROBID_URL`; `glisk` starts its own if none answers there. The index is embedded Qdrant storage in
 the data folder, so there is no Qdrant to run; `QDRANT_URL` points the app at a
 Qdrant server instead, as the benchmarks do. The device is picked
 automatically (CUDA, then MPS, then CPU).
@@ -133,6 +158,7 @@ moves it elsewhere (the Docker image sets it to a mounted volume).
 - With no PDFs yet, the page offers **Connect Zotero** and **Upload PDFs** once GROBID is ready
 - **Upload**: drop PDFs anywhere on the page, or use the clip next to the question box
 - **Zotero**: open Library in the sidebar, pick a collection (or the whole library) and index it
+- **Models on this computer**, at the bottom of Library, shows the disk they take and removes them
 - Library also filters the indexed PDFs, removes the selected ones, or clears the index
 - **Ask selected** limits the next questions to the PDFs ticked in Library, which is
   where retrieval stops losing answers to similar papers; the chip above the question

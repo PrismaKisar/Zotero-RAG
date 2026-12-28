@@ -12,7 +12,6 @@ output/
 data/
 runs/
 *.log
-.app.pid
 
 # Environment & OS
 .env

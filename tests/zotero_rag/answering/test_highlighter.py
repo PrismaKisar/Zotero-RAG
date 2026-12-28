@@ -1,7 +1,7 @@
 """PDF highlighting from GROBID's "page,x,y,w,h" sentence boxes."""
 
 
-import fitz
+import pymupdf
 
 from zotero_rag.answering.highlighter import answers_by_pdf, highlight_pdf
 from zotero_rag.models import Answer
@@ -13,7 +13,7 @@ def test_answers_are_grouped_by_their_pdf_in_arrival_order():
 
 
 def _pdf(tmp_path, pages=2):
-    doc = fitz.open()
+    doc = pymupdf.open()
     for _ in range(pages):
         doc.new_page()
     path = tmp_path / "paper.pdf"
@@ -27,7 +27,7 @@ def _answer(pdf_path, coords, color=(0.0, 1.0, 1.0)):
 
 
 def _annots(path):
-    with fitz.open(path) as doc:
+    with pymupdf.open(path) as doc:
         return [[(a.type[1], a.colors.get("stroke")) for a in page.annots()] for page in doc]
 
 
