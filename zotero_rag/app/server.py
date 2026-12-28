@@ -366,9 +366,9 @@ def run_answers(run: str, indices: list[int]) -> list:
     return [answers[i] for i in indices]
 
 
-@app.get("/api/answers/{run}/{index}/pdf")
-def answer_pdf(run: str, index: int):
-    """The answer's paper, with its highlights if it has any."""
+@app.get("/api/answers/{run}/{index}/{title:path}")
+def answer_pdf(run: str, index: int, title: str):
+    """The answer's paper, with its highlights if it has any. The title only names the browser tab."""
     [answer] = run_answers(run, [index])
     if not answer.pdf_path:
         raise HTTPException(404, "This answer has no PDF.")

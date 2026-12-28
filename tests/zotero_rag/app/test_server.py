@@ -125,9 +125,9 @@ def test_ask_streams_progress_then_the_answers(client, tmp_path):
     run, [answer] = stream[-1]["result"]["run"], stream[-1]["result"]["answers"]
     assert stream[-1]["type"] == "done"
     assert (answer["text"], answer["page"], answer["start"], answer["has_pdf"]) == ("42", 3, 6, True)
-    assert client.get(f"/api/answers/{run}/0/pdf").headers["content-type"] == "application/pdf"
-    assert client.get(f"/api/answers/{run}/1/pdf").status_code == 404
-    assert "no longer available" in client.get("/api/answers/gone/0/pdf").json()["detail"]
+    assert client.get(f"/api/answers/{run}/0/Paper").headers["content-type"] == "application/pdf"
+    assert client.get(f"/api/answers/{run}/1/Paper").status_code == 404
+    assert "no longer available" in client.get("/api/answers/gone/0/Paper").json()["detail"]
 
 
 def test_ask_searches_the_whole_library_unless_titles_are_named(client):
@@ -190,7 +190,7 @@ def test_highlight_writes_one_pdf_per_paper_and_serves_it(client, tmp_path):
     answer = Answer(text="x", context="x", page_number=0, title="Paper",
                     sentence_coords=["1,10,10,50,10"], pdf_path=source, pdf_hash="a" * 64)
     server.save_run(RUN, [answer, answer, replace(answer, pdf_hash="b" * 64)])
-    link = f"/api/answers/{RUN}/0/pdf"
+    link = f"/api/answers/{RUN}/0/Paper"
     assert annotations(client.get(link)) == 0
 
     result = client.post("/api/highlight", json={"run": RUN, "answers": [0, 1], "color": "#ff0000"}).json()
@@ -200,7 +200,8 @@ def test_highlight_writes_one_pdf_per_paper_and_serves_it(client, tmp_path):
     assert client.get("/api/highlighted/Paper_aaaaaaaa_highlighted.pdf").status_code == 200
     assert annotations(client.get(link)) == 4  # a highlight and a note per answer
     assert client.get(link).headers["cache-control"] == "no-cache"
-    assert annotations(client.get(f"/api/answers/{RUN}/2/pdf")) == 0  # another paper, same title
+    assert client.get(f"/api/answers/{RUN}/0/Q%2FA: does it work%3F").status_code == 200  # any title fits the address
+    assert annotations(client.get(f"/api/answers/{RUN}/2/Paper")) == 0  # another paper, same title
     assert client.get("/api/highlighted/..%2Fpaper.pdf").status_code == 404
     assert client.post("/api/highlight", json={"run": RUN, "answers": [5], "color": "#ff0000"}).status_code == 404
 
@@ -211,9 +212,9 @@ def test_answers_outlive_a_restart_of_the_server(client, tmp_path):
     run = events(client.post("/api/ask", json={"question": "what?"}))[-1]["result"]["run"]
 
     server.state.update(rag=None)  # a restart keeps nothing in memory
-    assert client.get(f"/api/answers/{run}/0/pdf").status_code == 200
+    assert client.get(f"/api/answers/{run}/0/Paper").status_code == 200
     assert server.load_run(run) == FakeRAG.answers
-    assert client.get("/api/answers/..%2F..%2Fx/0/pdf").status_code == 404
+    assert client.get("/api/answers/..%2F..%2Fx/0/Paper").status_code == 422
 
 
 def test_chats_are_saved_listed_newest_first_and_deleted(client):

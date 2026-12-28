@@ -552,7 +552,7 @@ function answerCard(item, answer, onPick) {
   $("span", source).append(el("b", { textContent: answer.title }),
     `${answer.cite ? ` · ${answer.cite}` : ""} · p. ${answer.page} · ${answer.section}`);
   if (answer.zotero) Object.assign($(".zotero", card), { href: answer.zotero, hidden: false });
-  if (answer.has_pdf) source.href = `/api/answers/${item.run}/${answer.id}/pdf#page=${answer.page}`;
+  if (answer.has_pdf) source.href = `/api/answers/${item.run}/${answer.id}/${encodeURIComponent(answer.title)}#page=${answer.page}`;
   else { source.removeAttribute("href"); $("svg", source).remove(); }
   const { context, start, end } = answer;
   $("blockquote", card).append(...(0 <= start && start < end && end <= context.length
