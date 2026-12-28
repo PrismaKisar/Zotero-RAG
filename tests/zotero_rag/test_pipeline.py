@@ -242,6 +242,7 @@ class _IndexQdrant:
         self.indexed = set(indexed)
         self.upserted = None
         self.references = {}
+        self.registered = []
 
     def ping(self):
         pass
@@ -253,6 +254,7 @@ class _IndexQdrant:
         return pdf_hash in self.indexed
 
     def register_pdf_title(self, pdf_hash, title):
+        self.registered.append(pdf_hash)
         return title
 
     def set_reference(self, pdf_hash, reference):
@@ -327,6 +329,8 @@ def test_upsert_skips_duplicates_and_indexed_pdfs_and_rolls_back_failures():
     # the duplicate is removed once, at skip time; the failure by the rollback
     assert rag.pdf_cache.removed == ["dup", "broken"]
     assert processor.tei_removed == ["broken"]
+    # a failure left in the registry would be listed, and skipped as indexed on a retry
+    assert "broken" not in qdrant.registered
 
 
 def test_upsert_raises_when_nothing_could_be_extracted():

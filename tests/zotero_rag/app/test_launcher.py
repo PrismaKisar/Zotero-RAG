@@ -46,6 +46,13 @@ def test_a_grobid_already_answering_is_used(tmp_path, monkeypatch):
     assert launcher.start_grobid(tmp_path) is None
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="the data folder has a space only there")
+def test_grobid_is_kept_where_the_path_has_no_space():
+    """Its model loader cuts the path at the first space, and takes the whole service down."""
+    assert " " in server.data_dir()
+    assert " " not in str(launcher.GROBID_FOLDER)
+
+
 @pytest.fixture
 def launch(archive, tmp_path, monkeypatch):
     """run() with a sleeping process as Java; returns that process and the pages opened."""
@@ -60,6 +67,7 @@ def launch(archive, tmp_path, monkeypatch):
 
     monkeypatch.setattr(launcher, "subprocess", types.SimpleNamespace(Popen=popen))
     monkeypatch.setattr(launcher.jdk4py, "JAVA", java)
+    monkeypatch.setattr(launcher, "GROBID_FOLDER", tmp_path / "cache")
     monkeypatch.setattr(launcher, "grobid_is_alive", lambda url: False)
     monkeypatch.setattr(launcher, "ensure_model_access", lambda: None)
     monkeypatch.setattr(launcher, "open_page_when_ready", lambda: None)

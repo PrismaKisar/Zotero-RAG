@@ -17,6 +17,7 @@ A question-answering system for your uploaded PDFs or Zotero library featuring a
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/getting-started/installation/), which installs the app and the Python it needs
+- macOS 15 or later, or Linux with `fontconfig` (most desktops have it); on Windows, [Docker](#with-docker)
 - A free Hugging Face account, to download the search model (its licence has to be accepted once)
 - About 6 GB of disk: 3.6 GB of models, the rest libraries and GROBID
 - Zotero (with local PDF storage) **OR** PDF files on your device
@@ -82,7 +83,6 @@ A question-answering system for your uploaded PDFs or Zotero library featuring a
 ├── tei_cache/              # {hash}.tei.xml, GROBID's output
 ├── qdrant/                 # the index (embedded Qdrant)
 ├── logs/                   # app.log, rotated at 10 MB, one previous generation kept; grobid.log
-├── grobid-0.9.0/           # GROBID, downloaded by the glisk command
 └── zotero_rag.db           # chats and the answers they highlight from (SQLite)
 ```
 
@@ -116,9 +116,11 @@ glisk models remove
 uv tool uninstall glisk
 ```
 
-In this order: uninstalling leaves the models on disk. Your papers, the index, the
-chats and GROBID stay in the data folder (`glisk --help` prints where it is). Delete
-that folder too to remove everything; the chats and the index cannot be recovered.
+In this order: uninstalling leaves the models on disk. GROBID stays in
+`~/Library/Caches/glisk` on macOS and `~/.cache/glisk` on Linux, which can be deleted.
+Your papers, the index and the chats stay in the data folder (`glisk --help` prints
+where it is). Delete that too to remove everything; the chats and the index cannot be
+recovered.
 
 ### With Docker
 

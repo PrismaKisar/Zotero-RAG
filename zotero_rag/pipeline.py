@@ -352,14 +352,14 @@ class ZoteroRAG:
                     progress('pdf', idx + 1, total, skip)
                     continue
 
-                canonical_title = self.qdrant_manager.register_pdf_title(pdf_hash, title)
-                if canonical_title:
-                    title = canonical_title
-
                 extracted_chunks = self.pdf_processor.extract_text_chunks(
                     pdf_hash,
                     pdf_title=title,
                 )
+                # Only now: a PDF that could not be read would stay listed, and be skipped when retried.
+                canonical_title = self.qdrant_manager.register_pdf_title(pdf_hash, title)
+                if canonical_title:
+                    title = canonical_title
                 # Zotero's metadata is curated by the user; the PDF's header is
                 # GROBID's reading of it, the best there is for an upload.
                 self.qdrant_manager.set_reference(

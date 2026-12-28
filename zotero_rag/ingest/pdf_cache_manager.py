@@ -103,8 +103,7 @@ class PDFCacheManager:
                 logger.warning("Skipping deletion for entry with empty hash")
                 continue
 
-            ok = self.remove_pdf(pdf_hash)
-            if not ok:
+            if not self.remove_pdf(pdf_hash) and os.path.exists(self._path(pdf_hash)):
                 raise OSError(f"Failed to clear cached PDF for deleted entry: {title} (hash: {pdf_hash})")
 
     def get_pdf_path(self, pdf_hash: str) -> str | None:

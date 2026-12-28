@@ -25,6 +25,7 @@ import webbrowser
 from pathlib import Path
 
 import jdk4py
+import platformdirs
 import requests
 import uvicorn
 from huggingface_hub import auth_check, login, try_to_load_from_cache
@@ -37,8 +38,10 @@ from zotero_rag.retrieval.embedding_manager import DEFAULT_DENSE_MODEL
 PORT = 8501
 APP_URL = f"http://localhost:{PORT}"
 GROBID = "grobid-0.9.0"
-GROBID_ARCHIVE = f"https://github.com/PrismaKisar/Zotero-RAG/releases/download/{GROBID}/{GROBID}-crf.tar.xz"
-GROBID_SHA256 = "9dd3fc32670e4278632c2cde57ebc6a30781aa2401fa6f45007b0015180621b6"
+GROBID_ARCHIVE = f"https://github.com/PrismaKisar/Zotero-RAG/releases/download/{GROBID}/{GROBID}-crf-2.tar.xz"
+GROBID_SHA256 = "c086b0ef145e192c02e89723243530bcbc0721f209625c62620d71dc13a12a93"
+# Not the data folder: GROBID dies on a path with a space, as in macOS's "Application Support".
+GROBID_FOLDER = Path(platformdirs.user_cache_dir("glisk", appauthor=False))
 
 
 def app_is_running() -> bool:
@@ -90,7 +93,7 @@ def install_grobid(folder: Path) -> Path:
     return home
 
 
-def start_grobid(folder: Path) -> subprocess.Popen | None:
+def start_grobid(logs: Path) -> subprocess.Popen | None:
     """GROBID's process, or None if one is already answering or this system cannot run it.
 
     Not waited for: the page shows when it is ready.
@@ -101,9 +104,8 @@ def start_grobid(folder: Path) -> subprocess.Popen | None:
         print("GROBID does not run natively on Windows. To add PDFs, start it in Docker:\n"
               "  docker run --rm -p 8070:8070 grobid/grobid:0.9.0-crf")
         return None
-    home = install_grobid(folder)
-    logs = folder / "logs"
-    logs.mkdir(exist_ok=True)
+    home = install_grobid(GROBID_FOLDER)
+    logs.mkdir(parents=True, exist_ok=True)
     with (logs / "grobid.log").open("wb") as log:
         return subprocess.Popen([jdk4py.JAVA, "@grobid.args"], cwd=home, stdout=log, stderr=log)
 
@@ -124,7 +126,7 @@ def run() -> None:
     ensure_model_access()
     # uvicorn hands SIGTERM back once it has shut down; as an exit, it reaches the finally below.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    grobid = start_grobid(Path(server.state["config"].output_base_dir))
+    grobid = start_grobid(Path(server.state["config"].output_base_dir, "logs"))
     try:
         threading.Thread(target=open_page_when_ready, daemon=True).start()
         print(f"Starting on {APP_URL}. Press Ctrl+C to stop.", flush=True)

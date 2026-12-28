@@ -305,14 +305,22 @@ def clear():
             else {"level": "error", "text": "Could not clear the library."}]
 
 
+def zotero_labels() -> dict:
+    try:
+        database = ZoteroDatabase(ZOTERO_DIR)
+    except (ValueError, FileNotFoundError):
+        raise HTTPException(404, "Zotero was not found on this computer.") from None
+    return collection_labels(database.list_collections())
+
+
 @app.get("/api/zotero/collections")
 def zotero_collections() -> list[str]:
-    return list(collection_labels(ZoteroDatabase(ZOTERO_DIR).list_collections()))
+    return list(zotero_labels())
 
 
 @app.post("/api/index/zotero")
 def index_zotero(body: Collection):
-    labels = collection_labels(ZoteroDatabase(ZOTERO_DIR).list_collections())
+    labels = zotero_labels()
     if body.label not in labels:
         raise HTTPException(404, f"No Zotero collection {body.label!r}")
     return index(lambda: rag().ingest_pdfs_from_zotero(labels[body.label], ZOTERO_DIR))

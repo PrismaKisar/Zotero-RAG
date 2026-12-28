@@ -262,3 +262,12 @@ def test_the_log_rotates_in_the_data_folder_and_reaches_the_terminal(tmp_path):
         for handler in ours:
             root.removeHandler(handler)
             handler.close()
+
+
+def test_a_computer_without_zotero_is_told_so(client, monkeypatch):
+    def missing(folder):
+        raise ValueError("no folder")
+
+    monkeypatch.setattr(server, "ZoteroDatabase", missing)
+    for answer in (client.get("/api/zotero/collections"), client.post("/api/index/zotero", json={"label": "x"})):
+        assert (answer.status_code, answer.json()["detail"]) == (404, "Zotero was not found on this computer.")
