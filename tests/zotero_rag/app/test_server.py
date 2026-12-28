@@ -2,6 +2,7 @@
 
 import json
 import types
+from dataclasses import replace
 from typing import ClassVar
 
 import pymupdf
@@ -117,7 +118,7 @@ def test_library_lists_titles_and_removes_them(client):
 
 def test_ask_streams_progress_then_the_answers(client, tmp_path):
     FakeRAG.answers = [Answer(text="42", context="it is 42", page_number=2, title="Paper",
-                              start_char=6, end_char=8, pdf_path=pdf(tmp_path))]
+                              start_char=6, end_char=8, pdf_path=pdf(tmp_path), pdf_hash="a")]
     stream = events(client.post("/api/ask", json={"question": "what?"}))
 
     assert stream[0] == {"type": "progress", "stage": "rerank", "message": "half", "fraction": 0.5}
@@ -180,24 +181,33 @@ def test_the_settings_are_not_exposed_to_the_page():
     assert set(server.Config.model_fields) == {"grobid_url", "qdrant_url", "output_base_dir"}
 
 
+def annotations(response):
+    return sum(len(list(page.annots())) for page in pymupdf.open(stream=response.content))
+
+
 def test_highlight_writes_one_pdf_per_paper_and_serves_it(client, tmp_path):
     source = pdf(tmp_path)
     answer = Answer(text="x", context="x", page_number=0, title="Paper",
-                    sentence_coords=["1,10,10,50,10"], pdf_path=source)
-    server.save_run(RUN, [answer, answer])
+                    sentence_coords=["1,10,10,50,10"], pdf_path=source, pdf_hash="a" * 64)
+    server.save_run(RUN, [answer, answer, replace(answer, pdf_hash="b" * 64)])
+    link = f"/api/answers/{RUN}/0/pdf"
+    assert annotations(client.get(link)) == 0
 
     result = client.post("/api/highlight", json={"run": RUN, "answers": [0, 1], "color": "#ff0000"}).json()
 
-    assert result == {"files": ["Paper_highlighted.pdf"], "failed": []}
+    assert result == {"files": ["Paper_aaaaaaaa_highlighted.pdf"], "failed": []}
     assert answer.color == (1, 1, 0)
-    assert client.get("/api/highlighted/Paper_highlighted.pdf").status_code == 200
+    assert client.get("/api/highlighted/Paper_aaaaaaaa_highlighted.pdf").status_code == 200
+    assert annotations(client.get(link)) == 4  # a highlight and a note per answer
+    assert client.get(link).headers["cache-control"] == "no-cache"
+    assert annotations(client.get(f"/api/answers/{RUN}/2/pdf")) == 0  # another paper, same title
     assert client.get("/api/highlighted/..%2Fpaper.pdf").status_code == 404
     assert client.post("/api/highlight", json={"run": RUN, "answers": [5], "color": "#ff0000"}).status_code == 404
 
 
 def test_answers_outlive_a_restart_of_the_server(client, tmp_path):
     FakeRAG.answers = [Answer(text="42", context="it is 42", page_number=2, title="Paper",
-                              sentence_coords=["1,10,10,50,10"], pdf_path=pdf(tmp_path))]
+                              sentence_coords=["1,10,10,50,10"], pdf_path=pdf(tmp_path), pdf_hash="a")]
     run = events(client.post("/api/ask", json={"question": "what?"}))[-1]["result"]["run"]
 
     server.state.update(rag=None)  # a restart keeps nothing in memory

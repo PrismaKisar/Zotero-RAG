@@ -115,6 +115,11 @@ def highlighted_dir() -> Path:
     return Path(state["config"].output_base_dir) / "highlighted_results"
 
 
+def highlighted_path(answer: Answer) -> Path:
+    """Where the answer's paper is highlighted; the hash tells apart papers sharing a title."""
+    return highlighted_dir() / f"{sanitize_filename(answer.title)}_{answer.pdf_hash[:8]}_highlighted.pdf"
+
+
 def collection_labels(collections: list[dict]) -> dict[str, str | None]:
     """Label (the full path) -> the collection name Zotero is queried by."""
     by_id = {c["id"]: c for c in collections}
@@ -363,10 +368,14 @@ def run_answers(run: str, indices: list[int]) -> list:
 
 @app.get("/api/answers/{run}/{index}/pdf")
 def answer_pdf(run: str, index: int):
+    """The answer's paper, with its highlights if it has any."""
     [answer] = run_answers(run, [index])
     if not answer.pdf_path:
         raise HTTPException(404, "This answer has no PDF.")
-    return FileResponse(answer.pdf_path, media_type="application/pdf")
+    path = highlighted_path(answer)
+    # no-cache: the same address serves a new file after each highlighting.
+    return FileResponse(path if path.is_file() else answer.pdf_path, media_type="application/pdf",
+                        headers={"Cache-Control": "no-cache"})
 
 
 @app.post("/api/highlight")
@@ -379,12 +388,11 @@ def highlight(body: Highlight):
     files, failed = [], []
     with LOCK:
         for group in by_pdf.values():
-            title = group[0].title or Path(group[0].pdf_path or "untitled").stem
-            path = highlighted_dir() / f"{sanitize_filename(title)}_highlighted.pdf"
+            path = highlighted_path(group[0])
             if highlight_pdf(group, str(path)):
                 files.append(path.name)
             else:
-                failed.append(title)
+                failed.append(group[0].title)
     return {"files": files, "failed": failed}
 
 

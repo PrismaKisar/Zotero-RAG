@@ -173,8 +173,9 @@ moves it elsewhere (the Docker image sets it to a mounted volume).
    that page; "Passage" shows the chunk with the answer marked and the retrieval,
    rerank and QA scores
 3. Select answers, pick a colour and click "Highlight in PDF": the annotated PDFs
-   appear in the chat for download. Highlights accumulate in the same file across
-   questions, so different colours can mark different aspects of a paper
+   appear in the chat for download, and the answers' links open them. Highlights
+   accumulate in the same file across questions, so different colours can mark
+   different aspects of a paper
 4. Chats are listed in the sidebar and saved in `zotero_rag.db`, with the answers
    they highlight from, so they survive a restart
 
