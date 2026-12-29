@@ -153,7 +153,14 @@ button { cursor: pointer; }
 .answer .text { margin: 0 0 6px; font-size: 16px; line-height: 1.5; }
 .source { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: 13px; color: var(--muted); text-decoration: none; }
 .source::before { counter-increment: answer; content: counter(answer); flex: none; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 6px; background: var(--sunken); color: var(--text); font-size: 11px; font-weight: 600; }
-.source span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source > span { display: flex; min-width: 0; }
+.source b, .source span span { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.source .cite { flex: none; }
+.source .cite + span { flex-shrink: 9; }  /* the section gives way before the title */
+@media (max-width: 560px) {
+  .source > span { flex-wrap: wrap; }
+  .source .cite + span { display: none; }
+}
 .source b { color: var(--text); font-weight: 500; }
 a.source:hover span { text-decoration: underline; text-underline-offset: 3px; }
 .source svg { width: 13px; height: 13px; }
@@ -646,7 +653,8 @@ function answerCard(item, answer, onPick) {
   $(".text", card).textContent = answer.text;
   const source = $(".source", card);
   $("span", source).append(el("b", { textContent: answer.title }),
-    `${answer.cite ? ` · ${answer.cite}` : ""} · p. ${answer.page} · ${answer.section}`);
+    el("span", { className: "cite", textContent: `${answer.cite ? ` · ${answer.cite}` : ""} · p. ${answer.page}` }),
+    el("span", { textContent: ` · ${answer.section}` }));
   if (answer.zotero) Object.assign($(".zotero", card), { href: answer.zotero, hidden: false });
   copies($(".copy", card), answer);
   if (answer.has_pdf) source.href = `/api/answers/${item.run}/${answer.id}/${encodeURIComponent(answer.title)}#page=${answer.page}`;
