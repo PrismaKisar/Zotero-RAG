@@ -564,6 +564,8 @@ function showsPage(card, answer, url) {
     page.hidden = !image;
     $("blockquote", card).hidden = image;
     toggle.textContent = image ? "Show text" : "Show page";
+    $("details .hint", card).textContent = image
+      ? "Automatic crop: a formula may be missing. Select the image to open the PDF." : "";
   };
   page.href = $(".source", card).href;
   img.alt = `Cited passage in ${answer.title}, page ${answer.page}. Open the PDF`;
