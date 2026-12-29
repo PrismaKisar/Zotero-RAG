@@ -62,6 +62,22 @@ def test_compare_does_not_flag_a_zero_centred_difference():
     assert not result["significant"]
 
 
+def test_compare_by_paper_loses_significance_when_one_paper_carries_the_effect():
+    """Ten questions on one paper gain, the other papers do not: resampling
+    questions sees a shift, resampling papers sees one paper."""
+    def paper_row(qid, paper, f1):
+        return {"answer_f1": f1, "record": {"question_id": qid, "paper_id": paper}}
+    baseline, other = {}, {}
+    for i in range(30):
+        paper = "p0" if i < 10 else f"p{i}"
+        baseline[f"q{i}"] = paper_row(f"q{i}", paper, 0.2)
+        other[f"q{i}"] = paper_row(f"q{i}", paper, 0.6 if i < 10 else 0.2)
+    assert compare(baseline, other, "answer_f1")["significant"]
+    by_paper = compare(baseline, other, "answer_f1", by_paper=True)
+    assert by_paper["delta"] == pytest.approx(0.4 / 3)
+    assert not by_paper["significant"]
+
+
 def test_compare_returns_none_for_a_metric_the_config_lacks():
     """oracle_context writes no retrieval metrics; that must not raise."""
     baseline = {"q1": row("q1", answer_f1=0.5, evidence_f1=0.2)}

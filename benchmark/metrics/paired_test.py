@@ -12,13 +12,14 @@ re-runs the pipeline and can be applied to any finished sweep.
 
 Usage:
   python -m benchmark.metrics.paired_test --per-question runs/dev/ablation/qasper/per_question
+  (add --by-paper to resample papers instead of questions)
 """
 
 import argparse
 from pathlib import Path
 
 from benchmark.metrics.reports import load_jsonl
-from benchmark.metrics.retrieval_metrics import bootstrap_ci
+from benchmark.metrics.retrieval_metrics import bootstrap_ci, cluster_bootstrap_ci
 
 # recall@1 is here because the protocol names it the primary retrieval metric,
 # and because it is where a reranker earns its keep: at k=10 a config that drags
@@ -49,25 +50,40 @@ def paired_deltas(baseline: dict[str, dict], other: dict[str, dict],
             if metric in baseline[q] and metric in other[q]]
 
 
+def paper_groups(baseline: dict[str, dict], other: dict[str, dict],
+                 metric: str) -> list[list[float]]:
+    """The paired deltas of ``paired_deltas``, grouped by the question's paper."""
+    groups: dict[str, list[float]] = {}
+    for q in sorted(set(baseline) & set(other)):
+        if metric in baseline[q] and metric in other[q]:
+            paper = baseline[q]["record"]["paper_id"]
+            groups.setdefault(paper, []).append(other[q][metric] - baseline[q][metric])
+    return [groups[p] for p in sorted(groups)]
+
+
 def compare(baseline: dict[str, dict], other: dict[str, dict],
-            metric: str) -> dict | None:
+            metric: str, by_paper: bool = False) -> dict | None:
     """Mean paired delta and its bootstrap CI, or None if the metric is absent.
 
     ``significant`` is the usual percentile-bootstrap read: an interval that
     excludes zero. With ~15 configs compared at once this is uncorrected and so
-    is a screening criterion, not a confirmatory one.
+    is a screening criterion, not a confirmatory one. ``by_paper`` resamples
+    papers instead of questions.
     """
     deltas = paired_deltas(baseline, other, metric)
     if not deltas:
         return None
-    low, high = bootstrap_ci(deltas, resamples=10000)
+    if by_paper:
+        low, high = cluster_bootstrap_ci(paper_groups(baseline, other, metric), resamples=10000)
+    else:
+        low, high = bootstrap_ci(deltas, resamples=10000)
     return {"metric": metric, "n": len(deltas), "delta": sum(deltas) / len(deltas),
             "ci_low": low, "ci_high": high, "significant": low > 0 or high < 0}
 
 
 def compare_all(per_question_dir: Path,
                 metrics: tuple[str, ...] = DEFAULT_METRICS,
-                reference: str = "baseline.jsonl") -> list[dict]:
+                reference: str = "baseline.jsonl", by_paper: bool = False) -> list[dict]:
     """Every config in the directory against ``reference``, one row per metric.
 
     The reference is nameable because the shipped baseline is not always the
@@ -86,7 +102,7 @@ def compare_all(per_question_dir: Path,
             continue
         other = load_per_question(path)
         for metric in metrics:
-            result = compare(baseline, other, metric)
+            result = compare(baseline, other, metric, by_paper)
             if result is not None:
                 rows.append({"config": path.stem, **result})
     return rows
@@ -110,9 +126,11 @@ def main():
     parser.add_argument("--out-file", default="runs/dev/ablation/qasper/paired_test.md")
     parser.add_argument("--reference", default="baseline.jsonl",
                         help="file in --per-question every config is compared against")
+    parser.add_argument("--by-paper", action="store_true",
+                        help="resample papers instead of questions")
     args = parser.parse_args()
 
-    rows = compare_all(Path(args.per_question), reference=args.reference)
+    rows = compare_all(Path(args.per_question), reference=args.reference, by_paper=args.by_paper)
     text = to_markdown(rows)
     Path(args.out_file).write_text(text)
     print(text)

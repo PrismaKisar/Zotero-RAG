@@ -109,18 +109,20 @@ def ranking_scores(ranked: list, gold: set) -> dict[str, float]:
     return row
 
 
-def delta(rows: list[dict], base: list[dict], metric: str) -> str:
-    return format_delta([a[metric] - b[metric] for a, b in zip(rows, base, strict=True)])
+def delta(rows: list[dict], base: list[dict], metric: str, resamples: int = 1000) -> str:
+    return format_delta([a[metric] - b[metric] for a, b in zip(rows, base, strict=True)],
+                        resamples)
 
 
-def report(name: str, rows: dict, n_questions: int, costs: list[list]) -> str:
+def report(name: str, rows: dict, n_questions: int, costs: list[list],
+           resamples: int = 1000) -> str:
     """One table per scope, arms by recall@10, paired deltas against the shipped hybrid."""
     header = ["arm", *(f"recall@{k}" for k in KS), "mrr",
               "Δ recall@10", "Δ recall@30", "Δ mrr"]
     out = [f"# Retrieval models, offline: {name}",
            (f"{n_questions} questions, exact scoring, RRF at depth {LIMIT}. "
             f"Δ is the paired difference against `{REFERENCE}` (the shipped pipeline), "
-            "with its 95% bootstrap interval.")]
+            f"with its 95% bootstrap interval ({resamples} resamples).")]
     for scope in SCOPES:
         base = rows[(scope, REFERENCE)]
         arms = sorted((a for s, a in rows if s == scope),
@@ -131,7 +133,7 @@ def report(name: str, rows: dict, n_questions: int, costs: list[list]) -> str:
             cells = [f"{np.mean([r[m] for r in arm_rows]):.3f}"
                      for m in (*(f"recall@{k}" for k in KS), "mrr")]
             cells += ["", "", ""] if arm == REFERENCE else [
-                delta(arm_rows, base, m) for m in ("recall@10", "recall@30", "mrr")]
+                delta(arm_rows, base, m, resamples) for m in ("recall@10", "recall@30", "mrr")]
             lines.append([arm, *cells])
         out += [f"## scope: {scope}", markdown_table(header, lines)]
     out += ["## Encoding cost on this machine",
@@ -196,6 +198,8 @@ def main():
                         help="holds golden_set_aligned.jsonl and chunks/")
     parser.add_argument("--dense", nargs="+", default=list(DENSE))
     parser.add_argument("--sparse", nargs="+", default=list(SPARSE))
+    parser.add_argument("--resamples", type=int, default=1000)
+    parser.add_argument("--out-file", help="default: <golden-dir>/retrieval_models.md")
     args = parser.parse_args()
 
     from zotero_rag.device import resolve_device
@@ -253,8 +257,8 @@ def main():
             for arm, ranked in rankings.items():
                 rows[(scope, arm)].append(ranking_scores(ranked, gold))
 
-    out_file = golden_dir / "retrieval_models.md"
-    out_file.write_text(report(golden_dir.name, rows, len(records), costs))
+    out_file = Path(args.out_file) if args.out_file else golden_dir / "retrieval_models.md"
+    out_file.write_text(report(golden_dir.name, rows, len(records), costs, args.resamples))
     print(f"{len(records)} questions -> {out_file}")
 
 

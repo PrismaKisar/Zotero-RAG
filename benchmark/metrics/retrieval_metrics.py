@@ -89,9 +89,35 @@ def bootstrap_ci(values: Sequence[float], confidence: float = 0.95,
     return (lo, hi)
 
 
-def format_delta(deltas: Sequence[float]) -> str:
+def cluster_bootstrap_ci(groups: Sequence[Sequence[float]], confidence: float = 0.95,
+                         resamples: int = 1000, seed: int = 42) -> tuple[float, float]:
+    """Percentile bootstrap CI of the mean, resampling whole groups.
+
+    Questions written about the same paper are not independent, so resampling
+    the papers rather than the questions tests whether an effect holds across
+    papers. With one value per group it is exactly ``bootstrap_ci``.
+    """
+    if not groups or not all(groups):
+        raise ValueError("groups cannot be empty")
+    if len(groups) == 1:
+        mean = sum(groups[0]) / len(groups[0])
+        return (mean, mean)
+    sums = [(sum(g), len(g)) for g in groups]
+    rng = random.Random(seed)
+    n = len(sums)
+    means = []
+    for _ in range(resamples):
+        drawn = rng.choices(sums, k=n)
+        means.append(sum(s for s, _ in drawn) / sum(c for _, c in drawn))
+    means.sort()
+    lo = means[int((1 - confidence) / 2 * resamples)]
+    hi = means[min(int((1 + confidence) / 2 * resamples), resamples - 1)]
+    return (lo, hi)
+
+
+def format_delta(deltas: Sequence[float], resamples: int = 1000) -> str:
     """Paired deltas as the reports print them: "+mean [low, high]"."""
-    low, high = bootstrap_ci(deltas)
+    low, high = bootstrap_ci(deltas, resamples=resamples)
     return f"{sum(deltas) / len(deltas):+.3f} [{low:+.3f}, {high:+.3f}]"
 
 

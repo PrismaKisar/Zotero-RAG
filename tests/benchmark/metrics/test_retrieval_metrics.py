@@ -3,6 +3,7 @@ import pytest
 from benchmark.metrics.retrieval_metrics import (
     aggregate,
     bootstrap_ci,
+    cluster_bootstrap_ci,
     evidence_prf,
     format_delta,
     per_question_scores,
@@ -17,6 +18,30 @@ def test_format_delta_is_the_signed_mean_and_its_bootstrap_ci():
     low, high = bootstrap_ci(deltas)
     assert format_delta(deltas) == f"+0.062 [{low:+.3f}, {high:+.3f}]"
     assert format_delta([-0.5]) == "-0.500 [-0.500, -0.500]"
+    low, high = bootstrap_ci(deltas, resamples=10000)
+    assert format_delta(deltas, resamples=10000) == f"+0.062 [{low:+.3f}, {high:+.3f}]"
+
+
+def test_cluster_bootstrap_with_singleton_groups_is_the_plain_bootstrap():
+    values = [0.1, -0.05, 0.2, 0.0, 0.3, -0.1]
+    assert cluster_bootstrap_ci([[v] for v in values]) == bootstrap_ci(values)
+
+
+def test_cluster_bootstrap_widens_when_values_cluster_by_group():
+    # three papers whose questions move together: resampling questions
+    # pretends there are 30 independent draws, resampling papers sees 3
+    groups = [[1.0] * 10, [0.0] * 10, [0.5] * 10]
+    lo_q, hi_q = bootstrap_ci([v for g in groups for v in g])
+    lo_p, hi_p = cluster_bootstrap_ci(groups)
+    assert hi_p - lo_p > hi_q - lo_q
+
+
+def test_cluster_bootstrap_degenerate_cases():
+    assert cluster_bootstrap_ci([[0.2, 0.4]]) == pytest.approx((0.3, 0.3))
+    with pytest.raises(ValueError):
+        cluster_bootstrap_ci([])
+    with pytest.raises(ValueError):
+        cluster_bootstrap_ci([[0.1], []])
 
 
 def test_recall_at_k_counts_fraction_of_gold_found():
