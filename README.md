@@ -61,10 +61,22 @@ no account needed; the page shows what is ready.
 | `glisk` | start the app |
 | `glisk models` | list the downloaded models and the disk they take |
 | `glisk models remove` | delete them, after asking (also in the page, under Library) |
-| `uv tool upgrade glisk` | update |
 
 From a clone of the repository, `uv run glisk` does the same, as does
 double-clicking `glisk.command` on a Mac.
+
+### Updating
+
+Stop Glisk with Ctrl+C, then:
+
+```bash
+uv tool upgrade glisk
+glisk
+```
+
+Your papers, index and chats stay. What changed is in the
+[releases](https://github.com/PrismaKisar/Zotero-RAG/releases). From a clone, run `git pull`
+instead; with Docker, `git pull` and then `docker compose up --build`.
 
 ### Uninstalling
 
