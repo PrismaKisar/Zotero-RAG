@@ -130,7 +130,7 @@ button { cursor: pointer; }
 .chip svg { color: var(--muted); }
 .msg.bot .body { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .lead { margin: 2px 0 0; }
-.status { display: grid; gap: 8px; padding-top: 4px; }
+.status { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-top: 4px; }
 .status .line { display: flex; gap: 10px; align-items: center; font-size: 14px; }
 .status .label { font-weight: 500; white-space: nowrap; animation: pulse 1.6s ease-in-out infinite; }
 .status .detail { color: var(--faint); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -260,9 +260,11 @@ footer.row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px
 .drop-overlay div { display: grid; justify-items: center; gap: 8px; padding: 40px 56px; border: 2px dashed var(--glow); border-radius: 16px; background: var(--accent-soft); font-weight: 550; }
 .drop-overlay svg { width: 28px; height: 28px; }
 .toasts { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 60; display: grid; gap: 8px; width: min(420px, calc(100vw - 32px)); }
+dialog .toasts { position: absolute; width: calc(100% - 32px); }
 .toast { display: flex; gap: 10px; align-items: center; padding: 10px 10px 10px 16px; border-radius: 14px; background: var(--raised); border: 1px solid var(--line); box-shadow: var(--shadow-lg); font-size: 14px; animation: rise .2s ease both; }
 .toast span { flex: 1; overflow-wrap: anywhere; }
 .toast.error { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
+#announce { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .scrim { display: none; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
@@ -332,7 +334,7 @@ footer.row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px
           <svg><use href="#i-clip"/></svg>
           <input type="file" id="attach" accept="application/pdf,.pdf" multiple hidden>
         </label>
-        <textarea id="question" rows="1" placeholder="Ask your papers anything" aria-label="Question"></textarea>
+        <textarea id="question" rows="1" placeholder="Ask, or paste an arXiv link" aria-label="Question"></textarea>
         <button class="btn primary icon send" id="send" aria-label="Ask" title="Ask" disabled><svg><use href="#i-up"/></svg></button>
       </form>
       <p class="fine" id="fine"></p>
@@ -385,6 +387,7 @@ footer.row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px
 
 <div class="drop-overlay" id="drop-overlay" hidden><div><svg><use href="#i-pdf"/></svg>Drop PDFs to add them to your library</div></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
+<div id="announce" role="status"></div>
 
 <template id="t-answer">
   <article class="answer">
@@ -423,8 +426,8 @@ const icon = (name) => {
   return svg;
 };
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-const STAGES = { rerank: "Ranking passages", read: "Reading", pdf: "Parsing PDFs",
-                 encoding: "Embedding", upserting: "Saving" };
+const STAGES = { rerank: "Ranking passages", read: "Reading", arxiv: "Contacting arXiv", download: "Downloading from arXiv",
+                 pdf: "Parsing PDFs", encoding: "Embedding", upserting: "Saving" };
 
 // ---- State: chats and the library both live on the server ----------
 let chats = [], current = null, titles = null, busy = false;  // titles: null until the library answers
@@ -470,9 +473,13 @@ async function stream(url, body, onProgress) {
   }
 }
 
+/** Toasts live in the topmost open dialog: outside it they are covered and cannot be clicked. */
+function homeToasts() { ([...document.querySelectorAll("dialog[open]")].at(-1) ?? document.body).append($("#toasts")); }
+
 function toast(text, level = "info") {
   const item = el("div", { className: `toast ${level}` }, el("span", { textContent: text }),
     el("button", { className: "btn plain icon", ariaLabel: "Dismiss", onclick: () => item.remove() }, icon("x")));
+  homeToasts();
   $("#toasts").append(item);
   setTimeout(() => item.remove(), level === "error" ? 8000 : 4000);
 }
@@ -507,7 +514,7 @@ function welcome() {
   const [heading, ...line] = titles === null ? ["Getting ready"]
     : titles.length ? ["What are you looking for in your papers?", `${plural(titles.length, "PDF")} in your library · `,
                        el("button", { className: "link", textContent: "manage", onclick: openLibrary })]
-    : ["Start with a few papers", "You can also drop PDFs anywhere on this page."];
+    : ["Start with a few papers", "You can also drop PDFs anywhere on this page, or paste an arXiv link above."];
   $("#fine").replaceChildren(...line);
   const box = el("div", { className: "welcome" }, el("h1", { textContent: heading }));
   if (!titles?.length || grobid === false) box.append(services());
@@ -531,7 +538,12 @@ function botMessage() {
   return { node: el("div", { className: "msg bot" }, body), body };
 }
 
+/** For screen readers, which are not told of what changes in the thread. */
+const announce = (text) => ($("#announce").textContent = text);
+
 function status(body, text) {
+  const announced = new Set([text]);  // each stage once, however many papers go through it
+  announce(text);
   const label = el("span", { className: "label", textContent: text });
   const detail = el("span", { className: "detail" });
   const fill = el("div", { className: "fill" });
@@ -541,6 +553,8 @@ function status(body, text) {
   return {
     update({ stage, fraction, message }) {
       label.textContent = STAGES[stage] || stage;
+      if (!announced.has(label.textContent)) announce(label.textContent);
+      announced.add(label.textContent);
       detail.textContent = message;
       fill.style.width = `${Math.round(fraction * 100)}%`;
     },
@@ -550,7 +564,7 @@ function status(body, text) {
 
 function fileChips(names) {
   return el("div", { className: "chips" }, ...names.map((name) =>
-    el("div", { className: "chip" }, icon("pdf"), el("span", { textContent: name }))));
+    el("div", { className: "chip", title: name }, icon("pdf"), el("span", { textContent: name }))));
 }
 
 function notes(report) {
@@ -760,7 +774,7 @@ function newChat() {
   $("#question").focus();
 }
 
-/** Run one streamed operation as a new exchange in the thread. */
+/** Run one streamed operation as a new exchange in the thread; resolves to whether it succeeded. */
 async function exchange(userContent, label, run) {
   busy = true;
   updateSend();
@@ -776,10 +790,13 @@ async function exchange(userContent, label, run) {
   scrollDown();
   try {
     await run(body, progress.update);
+    return true;
   } catch (error) {
     body.append(notes([{ level: "error", text: error.message }]));
+    return false;
   } finally {
     progress.remove();
+    announce([...body.querySelectorAll(".lead, .notes li, .ready")].map((node) => node.textContent).join(" "));
     busy = false;
     updateSend();
     scrollDown();
@@ -788,7 +805,14 @@ async function exchange(userContent, label, run) {
 
 // ---- Ask --------------------------------------------------------------
 const question = $("#question");
-const updateSend = () => ($("#send").disabled = busy || !question.value.trim());
+// One link or id of an arXiv paper and nothing else; the server has the same pattern (ingest/arxiv.py).
+const ARXIV = /^(?:(?:https?:\/\/)?(?:(?:www\.|export\.)?arxiv\.org\/(?:abs|pdf|html)\/|doi\.org\/10\.48550\/arxiv\.)|arxiv:)?((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?)(?:\.pdf)?\/?(?:[?#]\S*)?$/i;
+
+function updateSend() {
+  const text = question.value.trim(), send = $("#send");
+  send.disabled = busy || !text;
+  send.title = send.ariaLabel = ARXIV.test(text) ? "Add to library" : "Ask";
+}
 question.oninput = () => {
   question.style.height = "auto";
   question.style.height = `${question.scrollHeight}px`;
@@ -824,6 +848,8 @@ $("#composer").onsubmit = (event) => {
   event.preventDefault();
   const text = question.value.trim();
   if (!text || busy) return;
+  if (ARXIV.test(text)) return addFromArxiv(text);
+  if (text.split(/\s+/).every((word) => ARXIV.test(word))) return toast("Paste one arXiv link at a time.", "warning");
   question.value = "";
   question.oninput();
   const titles = [...scope];
@@ -836,20 +862,44 @@ $("#composer").onsubmit = (event) => {
 };
 
 // ---- Indexing ---------------------------------------------------------
-function index(sources, url, payload) {
-  if (busy) return toast("Wait for the current operation to finish.");
+/** Add papers as an exchange; undefined if it cannot start, else resolves to whether it succeeded. */
+function index(sources, url, payload, label = "Preparing") {
+  if (busy) return void toast("Wait for the current operation to finish.");
   $("#library").close();
-  if (grobid === false) return toast("GROBID is not running yet: PDFs can be added once it is ready.", "error");
-  exchange(fileChips(sources), "Preparing", async (body, update) => {
-    const report = await stream(url, payload, update);
+  if (grobid === false) return void toast("GROBID is not running yet: PDFs can be added once it is ready.", "error");
+  const chips = fileChips(sources);
+  return exchange(chips, label, async (body, update) => {
+    let report;
+    try {
+      report = await stream(url, payload, (event) => {
+        if (event.stage === "arxiv") {  // the paper's title, now known
+          sources = [event.message];
+          chips.replaceChildren(...fileChips(sources).children);
+        }
+        update(event);
+      });
+    } finally {
+      await loadLibrary();  // a run that stops midway has indexed some papers
+    }
     record({ kind: "index", sources, report }, `Added ${sources.length === 1 ? sources[0] : plural(sources.length, "PDF")}`);
     body.append(notes(report));
-    await loadLibrary();
-    if (titles.length && !report.some((r) => r.level === "error")) {
+    if (titles.length && report.some((r) => r.level === "success")) {
       body.append(el("p", { className: "ready", textContent: `Ready: ask anything about your ${plural(titles.length, "PDF")}.` }));
       question.focus();
     }
   });
+}
+
+/** Add the paper a link names. The link leaves the box when the work starts, and is back if it fails. */
+async function addFromArxiv(link) {
+  const [, id] = link.match(ARXIV);
+  const running = index([`arXiv:${id}`], "/api/index/arxiv", { id }, STAGES.arxiv);
+  if (!running) return;
+  question.value = "";
+  question.oninput();
+  if (await running || question.value) return;
+  question.value = link;
+  question.oninput();
 }
 
 function upload(files) {
@@ -1022,6 +1072,7 @@ $("#clear").onclick = async () => {
 };
 
 // ---- Wiring -----------------------------------------------------------
+document.querySelectorAll("dialog").forEach((dialog) => dialog.addEventListener("close", homeToasts));
 document.querySelectorAll("[data-library]").forEach((button) => (button.onclick = openLibrary));
 document.querySelectorAll("[data-new-chat]").forEach((button) => (button.onclick = newChat));
 document.querySelectorAll("[data-toggle-sidebar]").forEach((button) =>

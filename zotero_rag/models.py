@@ -212,6 +212,15 @@ class Reference:
     year: str | None
     zotero_key: str | None = None
     zotero_library: str = "library"  # or "groups/<id>" for a group library
+    arxiv_id: str | None = None  # with its version, e.g. "1706.03762v7"
+
+    def over(self, old: "Reference | None") -> "Reference":
+        """This reference, its gaps filled from the one it replaces."""
+        if old is None:
+            return self
+        zotero = self if self.zotero_key else old
+        return Reference(self.authors or old.authors, self.year or old.year,
+                         zotero.zotero_key, zotero.zotero_library, self.arxiv_id or old.arxiv_id)
 
     def cite(self) -> str:
         """Author-year, as a reader expects it: "Dasigi et al., 2021"."""
@@ -298,7 +307,7 @@ class PDFIngestItem:
     """Represents a PDF ingestion source."""
     title: str
     source: PDFSource
-    reference: Reference | None = None  # from Zotero; None: read off the PDF when parsed
+    reference: Reference | None = None  # from Zotero or arXiv; None: read off the PDF when parsed
 
 
 def ingest_items_from_folder(folder_path: str) -> list[PDFIngestItem]:

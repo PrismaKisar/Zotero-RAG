@@ -330,5 +330,5 @@ class PDFProcessor:
                 f"GROBID parsing failed for {pdf_path}{title_info}; no chunks extracted"
             )
             logger.warning(message)
-            raise ValueError(message)
+            raise ValueError("its text could not be read")
         return tei_root

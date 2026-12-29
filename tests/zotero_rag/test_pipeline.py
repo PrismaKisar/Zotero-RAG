@@ -5,12 +5,23 @@ with from_components and pass only the collaborators the call actually touches.
 The point under test is where the mark() calls sit, not what the models do.
 """
 
+import io
 import types
 
 import pytest
 
-from zotero_rag.models import Answer, Chunk, Reference, RerankedChunk
+from zotero_rag.ingest.pdf_cache_manager import PDFCacheManager
+from zotero_rag.models import (
+    Answer,
+    Chunk,
+    ExtractedChunk,
+    PDFIngestItem,
+    Reference,
+    RerankedChunk,
+    UploadSource,
+)
 from zotero_rag.pipeline import ZoteroRAG
+from zotero_rag.retrieval.qdrant_manager import QdrantManager
 
 STAGES = ("retrieval", "rerank", "read")
 
@@ -260,6 +271,9 @@ class _IndexQdrant:
     def set_reference(self, pdf_hash, reference):
         self.references[pdf_hash] = reference
 
+    def reference(self, pdf_hash):
+        return self.references.get(pdf_hash)
+
     def upsert_chunks(self, chunks, dense_embeddings, sparse_embeddings,
                       progress_callback=None):
         self.upserted = chunks
@@ -333,10 +347,42 @@ def test_upsert_skips_duplicates_and_indexed_pdfs_and_rolls_back_failures():
     assert "broken" not in qdrant.registered
 
 
-def test_upsert_raises_when_nothing_could_be_extracted():
-    rag = _indexing_rag(_IndexQdrant(), _Processor({"e": []}))
-    with pytest.raises(ValueError, match="No text could be extracted"):
-        rag.upsert_pdfs([_pdf("e", "Empty")])
+def test_a_paper_with_no_text_is_a_failure_and_is_not_listed():
+    qdrant = _IndexQdrant()
+    rag = _indexing_rag(qdrant, _Processor({"e": []}))
+    result = rag.upsert_pdfs([_pdf("e", "Empty")])
+    assert [f["error"] for f in result.failed_pdfs] == ["no text could be extracted"]
+    assert qdrant.registered == []
+    assert rag.pdf_cache.removed == ["e"]
+
+
+def test_a_paper_whose_passages_were_not_saved_is_not_listed_and_can_be_retried(tmp_path):
+    class _OutOfMemory:
+        def encode_chunks(self, texts, progress_callback=None):
+            raise RuntimeError("out of memory")
+
+    class _Vectors:
+        def encode_chunks(self, texts, progress_callback=None):
+            return {"dense": [[1, 0, 0, 0]] * len(texts),
+                    "sparse": [{"indices": [1], "values": [1.0]}] * len(texts)}
+
+    qdrant = QdrantManager("m", qdrant_url=None, qdrant_path=str(tmp_path / "qdrant"), vector_size=4)
+    rag = ZoteroRAG.from_components(
+        qdrant_manager=qdrant, embedding_manager=_OutOfMemory(), pdf_cache=PDFCacheManager(str(tmp_path / "pdf")),
+        pdf_processor=types.SimpleNamespace(
+            extract_text_chunks=lambda pdf_hash, pdf_title: [ExtractedChunk("text", 0, 0, "body")],
+            extract_reference=lambda pdf_hash: Reference([], None), remove_tei_cache=lambda pdf_hash: None))
+    ingest = lambda: rag.ingest_pdfs([PDFIngestItem("P", UploadSource(io.BytesIO(b"%PDF")))]).ingested_pdfs
+    try:
+        with pytest.raises(RuntimeError, match="out of memory"):
+            rag.upsert_pdfs(ingest())
+        assert rag.get_indexed_pdfs() == [] and rag.pdf_cache.get_cached_items() == []
+
+        rag.embedding_manager = _Vectors()
+        assert rag.upsert_pdfs(ingest()).indexed_chunks == 1
+        assert [p["title"] for p in rag.get_indexed_pdfs()] == ["P"]
+    finally:
+        qdrant.close()
 
 
 def test_upsert_embeds_the_extracted_texts():
@@ -385,9 +431,18 @@ def test_zotero_metadata_wins_over_the_pdf_header_and_both_are_kept():
     assert qdrant.references == {"z": zotero, "u": Reference(["FromPdf"], "2020")}
 
 
+def test_adding_an_indexed_paper_again_completes_its_reference():
+    qdrant = _IndexQdrant(indexed={"p"})
+    qdrant.references["p"] = Reference(["FromArxiv"], "2020", arxiv_id="2005.11401v4")
+    rag = _indexing_rag(qdrant, _Processor({}))
+    rag.upsert_pdfs([_pdf("p", "Paper")])  # an upload knows nothing better
+    assert qdrant.references["p"].authors == ["FromArxiv"]
+    rag.upsert_pdfs([_pdf("p", "Paper", reference=Reference(["FromZotero"], None, zotero_key="KEY"))])
+    assert qdrant.references["p"] == Reference(["FromZotero"], "2020", "KEY", arxiv_id="2005.11401v4")
+
+
 def test_a_paper_indexed_before_references_were_kept_gets_one_from_its_tei():
     qdrant = _IndexQdrant()
-    qdrant.reference = qdrant.references.get
     rag = _indexing_rag(qdrant, _Processor({}))
     assert rag.reference("old") == Reference(["FromPdf"], "2020")
     assert qdrant.references == {"old": Reference(["FromPdf"], "2020")}

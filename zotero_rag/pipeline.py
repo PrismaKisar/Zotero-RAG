@@ -10,7 +10,6 @@ os.environ["HF_HUB_DISABLE_SYMLINKS"] = "1"
 import logging
 import time
 import warnings
-from typing import BinaryIO
 
 from zotero_rag.answering.qa_engine import QAEngine
 from zotero_rag.ingest.pdf_cache_manager import PDFCacheManager
@@ -30,7 +29,6 @@ from zotero_rag.models import (
     RetrievedChunk,
     UpsertResult,
     ingest_items_from_folder,
-    ingest_items_from_upload,
 )
 from zotero_rag.retrieval.embedding_manager import DEFAULT_DENSE_MODEL, EmbeddingManager
 from zotero_rag.retrieval.qdrant_manager import QdrantManager, best_first
@@ -162,15 +160,15 @@ class ZoteroRAG:
         self.qdrant_manager.set_reference(pdf_hash, stored)
         return stored
 
-    def get_indexed_pdfs(self) -> list[dict[str, str]]:
+    def get_indexed_pdfs(self) -> list[dict]:
         """Get list of indexed PDFs.
         
         Returns:
-            List of dictionaries with title and pdf_hash.
+            List of dictionaries with title, pdf_hash and arxiv_id.
         """
         return self.qdrant_manager.list_indexed_pdfs()
 
-    def consistency_check(self, indexed_pdfs: list[dict[str, str]]) -> bool:
+    def consistency_check(self, indexed_pdfs: list[dict]) -> bool:
         """Check consistency between indexed PDFs and cached PDFs.
 
         Args:
@@ -191,7 +189,7 @@ class ZoteroRAG:
         
         return True
 
-    def _ingest_pdfs(self, uploaded_pdfs: list[PDFIngestItem]) -> IngestResult:
+    def ingest_pdfs(self, uploaded_pdfs: list[PDFIngestItem]) -> IngestResult:
         """Ingest PDFs into cache and prepare for indexing.
 
         Args:
@@ -219,17 +217,6 @@ class ZoteroRAG:
         result.ingested_pdfs = list(by_hash.values())
         return result
 
-    def ingest_pdfs_from_upload(self, uploaded_pdfs: list[BinaryIO]) -> IngestResult:
-        """Ingest PDFs from user uploads.
-
-        Args:
-            uploaded_pdfs: Binary streams carrying the upload's file name in ``name``.
-        
-        Returns:
-            IngestResult with summary and error details.
-        """
-        return self._ingest_pdfs(ingest_items_from_upload(uploaded_pdfs))
-        
     def ingest_pdfs_from_zotero(self, zotero_collection: str | None = None,
                                 zotero_data_dir: str | None = None) -> IngestResult:
         """Ingest PDFs from Zotero.
@@ -245,7 +232,7 @@ class ZoteroRAG:
         source = ZoteroDatabase(zotero_data_dir)
         uploaded_pdfs = source.get_items(zotero_collection)
         
-        return self._ingest_pdfs(uploaded_pdfs)
+        return self.ingest_pdfs(uploaded_pdfs)
 
     def ingest_pdfs_from_folder(self, folder_path: str) -> IngestResult:
         """Ingest every PDF in a folder, each titled by its filename stem.
@@ -260,7 +247,7 @@ class ZoteroRAG:
         if not items:
             logger.warning("No PDF found in %s", folder_path)
 
-        return self._ingest_pdfs(items)
+        return self.ingest_pdfs(items)
 
     def _remove_cached_files(self, pdf_hash: str) -> None:
         """Drop the paper's cached PDF and TEI."""
@@ -280,6 +267,14 @@ class ZoteroRAG:
                 logger.debug("Rolled back PDF from cache: %s", pdf_hash)
             except Exception as e:  # noqa: BLE001 - rollback is best-effort
                 logger.error("Error rolling back PDF '%s': %s", pdf_hash, str(e))
+
+    def _unregister_pdfs(self, pdf_hashes: set[str]) -> None:
+        """Take papers whose passages were not saved off the index, or a retry would skip them."""
+        for pdf_hash in pdf_hashes:
+            try:
+                self.qdrant_manager.delete_pdf_from_index(pdf_hash)
+            except Exception as e:  # noqa: BLE001 - best-effort: the first error is the one to report
+                logger.error("Error unregistering PDF '%s': %s", pdf_hash, str(e))
 
     def _skip_message(self, item: CachedPDF, result: UpsertResult,
                     newly_cached_hashes: set[str]) -> str | None:
@@ -309,6 +304,9 @@ class ZoteroRAG:
         try:
             if self.qdrant_manager.is_pdf_indexed(pdf_hash):
                 indexed_title = self.qdrant_manager.register_pdf_title(pdf_hash, title)
+                if item.reference:
+                    self.qdrant_manager.set_reference(
+                        pdf_hash, item.reference.over(self.qdrant_manager.reference(pdf_hash)))
                 result.already_indexed.append({
                     "input_title": title,
                     "indexed_title": indexed_title or title,
@@ -356,14 +354,16 @@ class ZoteroRAG:
                     pdf_hash,
                     pdf_title=title,
                 )
+                if not extracted_chunks:
+                    raise ValueError("no text could be extracted")
+                # Zotero's and arXiv's metadata are curated; the PDF's header is
+                # GROBID's reading of it, the best there is for an upload.
+                reference = item.reference or self.pdf_processor.extract_reference(pdf_hash)
                 # Only now: a PDF that could not be read would stay listed, and be skipped when retried.
                 canonical_title = self.qdrant_manager.register_pdf_title(pdf_hash, title)
                 if canonical_title:
                     title = canonical_title
-                # Zotero's metadata is curated by the user; the PDF's header is
-                # GROBID's reading of it, the best there is for an upload.
-                self.qdrant_manager.set_reference(
-                    pdf_hash, item.reference or self.pdf_processor.extract_reference(pdf_hash))
+                self.qdrant_manager.set_reference(pdf_hash, reference)
 
                 processed.add(pdf_hash)
                 all_chunks.extend(Chunk(**vars(extracted), title=title, pdf_hash=pdf_hash)
@@ -388,24 +388,17 @@ class ZoteroRAG:
             raise ValueError("No new PDFs provided for upsert. Skipping indexing stage.")
 
         result = UpsertResult()
-        newly_cached_hashes: set[str] = set()
+        newly_cached_hashes = {item.pdf_hash for item in target_pdfs if item.newly_cached}
+        processed: set[str] = set()
+        failed_hashes: set[str] = set()
         try:
             self.qdrant_manager.ping()
 
-            newly_cached_hashes = {
-                item.pdf_hash
-                for item in target_pdfs
-                if item.newly_cached
-            }
             all_chunks, processed = self._extract_chunks(
                 target_pdfs, result, newly_cached_hashes, progress_callback)
             result.processed_pdfs = len(processed)
 
             if not all_chunks:
-                if (not result.failed_pdfs
-                    and not result.already_indexed
-                    and not result.duplicate_titles):
-                    raise ValueError("No text could be extracted from the selected PDFs.")
                 return result
 
             # Stage 2: embed and index
@@ -420,12 +413,12 @@ class ZoteroRAG:
             )
             result.indexed_chunks = indexed_chunks
             result.title_overrides = title_overrides
+        except Exception:
+            self._unregister_pdfs(processed)
+            failed_hashes = newly_cached_hashes - {item["pdf_hash"] for item in result.already_indexed}
+            raise
         finally:
-            failed_hashes = {
-                item.get("pdf_hash")
-                for item in result.failed_pdfs
-                if item.get("pdf_hash")
-            }
+            failed_hashes |= {item["pdf_hash"] for item in result.failed_pdfs}
             self._rollback_pdfs(newly_cached_hashes, failed_hashes)
 
         return result

@@ -1,6 +1,7 @@
 """The HTTP API, run in-process on a stand-in pipeline."""
 
 import json
+import re
 import types
 from dataclasses import replace
 from pathlib import Path
@@ -16,12 +17,15 @@ class FakeRAG:
 
     answers: ClassVar[list] = []
     references: ClassVar[dict] = {}
+    outcomes: ClassVar[dict] = {}  # title -> what indexing it gives: a result, or an exception to raise
 
     def __init__(self, **config):
         self.titles = ["Paper"]
+        self.arxiv_ids = {}  # title -> arXiv id
+        self.items = []  # what was given to index
 
     def get_indexed_pdfs(self):
-        return [{"title": t, "pdf_hash": t} for t in self.titles]
+        return [{"title": t, "pdf_hash": t, "arxiv_id": self.arxiv_ids.get(t)} for t in self.titles]
 
     def reference(self, pdf_hash):
         return FakeRAG.references.get(pdf_hash, Reference([], None))
@@ -41,18 +45,26 @@ class FakeRAG:
         self.pdf_hashes = pdf_hashes
         return FakeRAG.answers
 
-    def ingest_pdfs_from_upload(self, uploads):
-        self.uploads = [(u.name, u.read()) for u in uploads]
-        return types.SimpleNamespace(failed_pdfs=[], ingested_pdfs=["cached"])
+    def ingest_pdfs(self, items):
+        self.items += items
+        return IngestResult(ingested_pdfs=items)
 
     def upsert_pdfs(self, target_pdfs, progress_callback=None):
-        progress_callback("encoding", 1, 1, "done")
-        return types.SimpleNamespace(processed_pdfs=1, indexed_chunks=7, already_indexed=[],
-                                     title_overrides=[], duplicate_titles=["Twin"], failed_pdfs=[])
+        progress_callback("encoding", 1, 2, "half")
+        outcome = FakeRAG.outcomes.get(target_pdfs[0].title, UpsertResult(processed_pdfs=1, indexed_chunks=7))
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
 
 
 from zotero_rag.app import server
-from zotero_rag.models import Answer, Reference
+from zotero_rag.models import (
+    Answer,
+    IngestResult,
+    PDFIngestItem,
+    Reference,
+    UpsertResult,
+)
 
 
 @pytest.fixture
@@ -60,7 +72,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "ZoteroRAG", FakeRAG)
     server.state.update(config=server.Config(output_base_dir=str(tmp_path)), rag=None)
     yield TestClient(server.app, raise_server_exceptions=False)
-    FakeRAG.answers, FakeRAG.references = [], {}
+    FakeRAG.answers, FakeRAG.references, FakeRAG.outcomes = [], {}, {}
 
 
 RUN = "0" * 32
@@ -171,9 +183,119 @@ def test_upload_indexes_the_files_and_reports(client):
     stream = events(client.post("/api/index/upload",
                                 files=[("files", ("../a.pdf", b"%PDF-1", "application/pdf"))]))
 
-    assert stream[0]["stage"] == "encoding"
-    assert [r["level"] for r in stream[-1]["result"]] == ["success", "warning"]
-    assert server.state["rag"].uploads == [("a.pdf", b"%PDF-1")]
+    assert stream[0] == {"type": "progress", "stage": "encoding", "message": "half", "fraction": 0.5}
+    assert stream[-1]["result"] == [{"level": "success", "text": "Indexed 1 PDF(s), 7 chunks."}]
+    [item] = server.state["rag"].items
+    assert (item.title, item.source.uploaded_file.read()) == ("a", b"%PDF-1")
+
+
+def upload(client, *names):
+    return events(client.post("/api/index/upload", files=[("files", (f"{n}.pdf", b"%PDF-1")) for n in names]))
+
+
+def test_one_paper_failing_leaves_the_others_indexed(client):
+    FakeRAG.outcomes = {"b": RuntimeError("out of memory"), "c": UpsertResult(duplicate_titles=["c"])}
+    stream = upload(client, "a", "b", "c", "d")
+
+    assert [(e["message"], e["fraction"]) for e in stream[:-1]] == [
+        ("Paper 1 of 4: a", 0.125), ("Paper 2 of 4: b", 0.375),
+        ("Paper 3 of 4: c", 0.625), ("Paper 4 of 4: d", 0.875)]
+    assert [(r["level"], r["text"]) for r in stream[-1]["result"]] == [
+        ("success", "Indexed 2 PDF(s), 14 chunks."),
+        ("warning", "Title already in use: c"),
+        ("warning", "Failed: b: out of memory")]
+
+
+def test_a_service_going_down_stops_the_run(client):
+    FakeRAG.outcomes = {"a": ConnectionError("Qdrant down")}
+    assert upload(client, "a", "b")[-1] == {"type": "error", "message": "Qdrant down"}
+    assert [item.title for item in server.state["rag"].items] == ["a"]
+
+
+def test_a_zotero_collection_is_indexed_by_its_name(client, monkeypatch):
+    collections = {"NLP": [PDFIngestItem("a", None), PDFIngestItem("b", None)], "Empty": []}
+    monkeypatch.setattr(server, "ZoteroDatabase", lambda folder: types.SimpleNamespace(
+        list_collections=lambda: [{"id": i, "name": name, "parent_id": None} for i, name in enumerate(collections)],
+        get_items=collections.get))
+    index = lambda label: events(client.post("/api/index/zotero", json={"label": label}))[-1]["result"]
+    assert index("NLP") == [{"level": "success", "text": "Indexed 2 PDF(s), 14 chunks."}]
+    assert index("Empty") == [{"level": "info", "text": "No PDF to index."}]
+
+
+@pytest.fixture
+def arxiv(monkeypatch):
+    """arXiv with one paper; returns the calls it receives."""
+    calls = []
+
+    def metadata(paper_id):
+        calls.append(("metadata", paper_id))
+        return "RAG", Reference(["Lewis", "Perez", "Piktus"], "2020", arxiv_id="2005.11401v4")
+
+    def download(paper_id, title):
+        calls.append(("download", paper_id))
+        return b"%PDF-1"
+
+    monkeypatch.setattr(server.arxiv, "metadata", metadata)
+    monkeypatch.setattr(server.arxiv, "download", download)
+    monkeypatch.setattr(server, "grobid_is_alive", lambda url: True)
+    return calls
+
+
+def add_from_arxiv(client, link="https://arxiv.org/abs/2005.11401"):
+    return events(client.post("/api/index/arxiv", json={"id": link}))
+
+
+def test_an_arxiv_link_is_downloaded_and_indexed_under_arxiv_s_metadata(client, arxiv):
+    stream = add_from_arxiv(client)
+    assert [(e["stage"], e["message"]) for e in stream[:-1]] == [
+        ("arxiv", "RAG"), ("download", "RAG"), ("encoding", "half")]
+    assert stream[-1]["result"] == [{"level": "success", "text": "Indexed 1 PDF(s), 7 chunks."}]
+    assert arxiv == [("metadata", "2005.11401"), ("download", "2005.11401v4")]
+    [item] = server.state["rag"].items
+    assert (item.title, item.reference.cite()) == ("RAG", "Lewis et al., 2020")
+    assert item.source.uploaded_file.read() == b"%PDF-1"
+
+
+def test_something_else_than_an_arxiv_link_is_refused_without_contacting_it(client, arxiv):
+    assert client.post("/api/index/arxiv", json={"id": "https://evil.example/abs/2005.11401"}).status_code == 422
+    assert arxiv == []
+
+
+def test_an_arxiv_paper_already_indexed_is_not_downloaded(client, arxiv):
+    rag = server.rag()
+    rag.titles, rag.arxiv_ids = ["My file"], {"My file": "2005.11401v4"}
+    assert add_from_arxiv(client, "2005.11401v1") == [
+        {"type": "progress", "stage": "arxiv", "message": "My file", "fraction": 0.0},
+        {"type": "done", "result": [{"level": "info", "text": "Already in your library: “My file”."}]}]
+    assert arxiv == []
+
+    rag.titles, rag.arxiv_ids = ["RAG"], {}  # uploaded by hand: known by its title alone
+    assert add_from_arxiv(client)[-1]["result"][0]["text"] == "Already in your library: “RAG”."
+    assert arxiv == [("metadata", "2005.11401")]
+
+
+def test_an_arxiv_paper_uploaded_under_another_name_is_named_as_listed(client, arxiv):
+    FakeRAG.outcomes = {"RAG": UpsertResult(already_indexed=[{"indexed_title": "2005.11401"}])}
+    assert add_from_arxiv(client)[-1]["result"] == [
+        {"level": "info", "text": "Already in your library as “2005.11401”."}]
+
+
+def test_an_arxiv_paper_that_cannot_be_read_is_an_error(client, arxiv):
+    FakeRAG.outcomes = {"RAG": UpsertResult(failed_pdfs=[{"title": "RAG", "error": "its text could not be read"}])}
+    assert add_from_arxiv(client)[-1] == {
+        "type": "error", "message": "“RAG” was downloaded, but not indexed: its text could not be read."}
+
+
+def test_arxiv_is_not_contacted_while_grobid_is_down(client, arxiv, monkeypatch):
+    monkeypatch.setattr(server, "grobid_is_alive", lambda url: False)
+    assert "GROBID is not running" in add_from_arxiv(client)[-1]["message"]
+    assert arxiv == []
+
+
+def test_the_page_and_the_server_tell_an_arxiv_link_the_same_way():
+    page = (server.WEB / "index.html").read_text(encoding="utf-8")
+    [pattern] = re.findall(r"const ARXIV = /\^(.*)\$/i;", page)
+    assert pattern.replace("\\/", "/") == server.arxiv.LINK.pattern
 
 
 def test_the_settings_are_not_exposed_to_the_page():

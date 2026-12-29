@@ -274,11 +274,11 @@ class QdrantManager:
         ) is not None
     
     @_reports_unreachable
-    def list_indexed_pdfs(self) -> list[dict[str, str]]:
+    def list_indexed_pdfs(self) -> list[dict]:
         """List PDFs that have been indexed in Qdrant.
         
         Returns:
-            List of dictionaries with 'title' and 'pdf_hash' keys.
+            List of dictionaries with 'title', 'pdf_hash' and 'arxiv_id' (None unless from arXiv).
         """
         flt = qmodels.Filter(must=[self._indexed_by_this_model()])
 
@@ -289,7 +289,7 @@ class QdrantManager:
                 collection_name=self.registry_collection,
                 scroll_filter=flt,
                 limit=128,
-                with_payload=["title", "pdf_hash"],
+                with_payload=["title", "pdf_hash", "reference.arxiv_id"],
                 with_vectors=False,
                 offset=next_offset,
             )
@@ -297,7 +297,8 @@ class QdrantManager:
                 payload = point.payload or {}
                 indexed.append({
                     "title": payload.get("title", ""),
-                    "pdf_hash": payload.get("pdf_hash", "")
+                    "pdf_hash": payload.get("pdf_hash", ""),
+                    "arxiv_id": (payload.get("reference") or {}).get("arxiv_id"),
                 })
 
             if not next_offset or not points:
@@ -426,7 +427,7 @@ class QdrantManager:
 
     @_reports_unreachable
     def set_reference(self, pdf_hash: str, reference: Reference) -> None:
-        """Keep the paper's authors, year and Zotero key with its registry entry.
+        """Keep who wrote the paper, when and where it came from with its registry entry.
 
         The entry is ``register_pdf_title``'s: a paper it declined to register
         (its title belongs to another) has none, and keeps no reference either.

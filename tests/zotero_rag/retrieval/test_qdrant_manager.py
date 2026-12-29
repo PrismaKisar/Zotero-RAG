@@ -299,6 +299,15 @@ def test_a_papers_reference_is_kept_in_the_registry(open_manager):
     assert manager.reference("unknown") is None
 
 
+def test_the_list_of_papers_names_those_from_arxiv(open_manager):
+    manager = open_manager()
+    manager.register_pdf_title("a", "From arXiv")
+    manager.set_reference("a", Reference(["Lewis"], "2020", arxiv_id="2005.11401v4"))
+    manager.register_pdf_title("b", "No reference")
+    assert {p["title"]: p["arxiv_id"] for p in manager.list_indexed_pdfs()} == {
+        "From arXiv": "2005.11401v4", "No reference": None}
+
+
 def test_a_registered_title_wins_and_a_taken_one_is_refused(open_manager):
     manager = open_manager()
     assert manager.register_pdf_title("p1", "Paper one") == "Paper one"

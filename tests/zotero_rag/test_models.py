@@ -173,6 +173,14 @@ def test_the_citation_follows_author_year_style():
     assert Reference([], None).cite() == ""
 
 
+def test_a_reference_fills_its_gaps_from_the_one_it_replaces():
+    arxiv = Reference(["Lewis"], "2020", arxiv_id="2005.11401v4")
+    zotero = Reference([], "2021", zotero_key="K", zotero_library="groups/7")
+    assert arxiv.over(None) == arxiv
+    assert zotero.over(arxiv) == Reference(["Lewis"], "2021", "K", "groups/7", "2005.11401v4")
+    assert arxiv.over(zotero) == Reference(["Lewis"], "2020", "K", "groups/7", "2005.11401v4")
+
+
 def test_only_a_zotero_attachment_opens_in_zotero_at_the_page():
     assert Reference([], None, zotero_key="ABCD1234").zotero_link(page=3) == \
         "zotero://open-pdf/library/items/ABCD1234?page=3"
