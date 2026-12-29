@@ -16,7 +16,7 @@ import os
 import queue
 import threading
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import asdict, fields, replace
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -85,8 +85,12 @@ class Collection(BaseModel):
     label: str
 
 
-class ArxivPaper(BaseModel):
-    id: str
+class ArxivPapers(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=10)
+
+
+class Topic(BaseModel):
+    text: str = Field(max_length=300)
 
 
 class Highlight(BaseModel):
@@ -198,8 +202,8 @@ def index_report(upserted: UpsertResult) -> list[dict]:
     return report or [{"level": "info", "text": "No PDF to index."}]
 
 
-def stream(work) -> StreamingResponse:
-    """Run ``work(progress)`` under the lock in a thread, streaming its events as NDJSON.
+def stream(work, lock=LOCK) -> StreamingResponse:
+    """Run ``work(progress)`` under ``lock`` in a thread, streaming its events as NDJSON.
 
     ``progress(stage, current, total, message)`` emits a progress event; the
     return value becomes the ``done`` event, an exception the ``error`` one.
@@ -212,7 +216,7 @@ def stream(work) -> StreamingResponse:
 
     def run():
         try:
-            with LOCK:
+            with lock:
                 events.put({"type": "done", "result": work(progress)})
         except Exception as e:  # noqa: BLE001 - API boundary: report to the page, never crash
             events.put({"type": "error", "message": str(e)})
@@ -233,31 +237,39 @@ def require_grobid() -> None:
         raise ConnectionError("GROBID is not running: PDFs can be added once it is ready.")
 
 
-def index_items(items: list[PDFIngestItem], progress) -> UpsertResult:
-    """Index the papers one at a time, so that one failing leaves the others saved.
+def of_many(progress, done: int, count: int, title: str):
+    """``progress`` for one paper of ``count``: its share of the bar, and which paper it is."""
+    def paper_progress(stage, current, size, message):
+        progress(stage, done + (current / size if size else 0), count,
+                 f"Paper {done + 1} of {count}: {title}" if count > 1 else message)
+    return paper_progress
 
-    A service that is down (ConnectionError) stops the run: every paper would fail.
+
+def index_item(item: PDFIngestItem, progress, total: UpsertResult) -> None:
+    """Index one paper and add the outcome to ``total``, a failure too: the others go on.
+
+    A service that is down is raised instead (ConnectionError): every paper would fail.
     """
+    try:
+        ingested = rag().ingest_pdfs([item])
+        result = (rag().upsert_pdfs(ingested.ingested_pdfs, progress)
+                  if ingested.ingested_pdfs else UpsertResult(failed_pdfs=ingested.failed_pdfs))
+    except ConnectionError:
+        raise
+    except Exception as e:
+        logging.getLogger(__name__).exception("Indexing '%s' failed", item.title)
+        result = UpsertResult(failed_pdfs=[{"title": item.title, "error": str(e)}])
+    if result.failed_pdfs:
+        require_grobid()  # the pipeline reports GROBID going down as this paper's failure
+    for f in fields(total):
+        setattr(total, f.name, getattr(total, f.name) + getattr(result, f.name))
+
+
+def index_items(items: list[PDFIngestItem], progress) -> UpsertResult:
+    """Index the papers one at a time, so that one failing leaves the others saved."""
     total = UpsertResult()
     for done, item in enumerate(items):
-        def paper_progress(stage, current, size, message, done=done, item=item):
-            if len(items) > 1:
-                message = f"Paper {done + 1} of {len(items)}: {item.title}"
-            progress(stage, done + (current / size if size else 0), len(items), message)
-
-        try:
-            ingested = rag().ingest_pdfs([item])
-            result = (rag().upsert_pdfs(ingested.ingested_pdfs, paper_progress)
-                      if ingested.ingested_pdfs else UpsertResult(failed_pdfs=ingested.failed_pdfs))
-        except ConnectionError:
-            raise
-        except Exception as e:
-            logging.getLogger(__name__).exception("Indexing '%s' failed", item.title)
-            result = UpsertResult(failed_pdfs=[{"title": item.title, "error": str(e)}])
-        if result.failed_pdfs:
-            require_grobid()  # the pipeline reports GROBID going down as this paper's failure
-        for f in fields(total):
-            setattr(total, f.name, getattr(total, f.name) + getattr(result, f.name))
+        index_item(item, of_many(progress, done, len(items), item.title), total)
     return total
 
 
@@ -381,43 +393,81 @@ async def index_upload(files: list[UploadFile]):
     return index(lambda: ingest_items_from_upload(uploads))
 
 
-def in_library(listed: str, title: str) -> list[dict]:
+def in_library(listed: str, title: str) -> dict:
     """The notice for a paper already indexed, naming the title it is listed under."""
-    return [{"level": "info", "text": f"Already in your library: “{title}”." if listed == title
-             else f"Already in your library as “{listed}”."}]
+    return {"level": "info", "text": f"Already in your library: “{title}”." if listed == title
+            else f"Already in your library as “{listed}”."}
+
+
+@app.post("/api/arxiv/search")
+def search_arxiv(body: Topic) -> dict:
+    """The papers on a topic. No lock: it answers while the pipeline works."""
+    total, papers = arxiv.search(body.text)
+    return {"total": total, "papers": [
+        {"id": p.reference.arxiv_id, "title": p.title, "cite": p.reference.cite(), "abstract": p.abstract}
+        for p in papers]}
 
 
 @app.post("/api/index/arxiv")
-def index_arxiv(body: ArxivPaper):
-    """Download one arXiv paper and index it under arXiv's title, authors and year.
+def index_arxiv(body: ArxivPapers):
+    """Download arXiv papers and index them under arXiv's title, authors and year.
 
-    The ``arxiv`` progress event carries the paper's title, once it is known.
+    The pipeline is locked only to index: questions are answered during the downloads.
+    Once arXiv refuses or stops answering, the papers left are named and not asked for.
+    With one paper, the ``arxiv`` progress event carries its title, once it is known.
     """
-    paper_id = arxiv.arxiv_id(body.id)
-    if paper_id is None:
+    ids = list(dict.fromkeys(arxiv.arxiv_id(text) for text in body.ids))
+    if None in ids:
         raise HTTPException(422, "This is not a link to an arXiv paper.")
 
     def work(progress):
-        indexed = rag().get_indexed_pdfs()
-        for listed in indexed:
-            if listed["arxiv_id"] and arxiv.same_paper(listed["arxiv_id"], paper_id):
-                progress("arxiv", 0, 1, listed["title"])
-                return in_library(listed["title"], listed["title"])
-        require_grobid()  # before a download that would be lost
+        with LOCK:
+            indexed = rag().get_indexed_pdfs()
+        titles = {listed["title"] for listed in indexed}
+        by_id = {arxiv.unversioned(listed["arxiv_id"]): listed["title"] for listed in indexed if listed["arxiv_id"]}
+        known = [by_id[arxiv.unversioned(i)] for i in ids if arxiv.unversioned(i) in by_id]
+        wanted = [i for i in ids if arxiv.unversioned(i) not in by_id]
+        papers = []
+        if wanted:
+            require_grobid()  # before a download that would be lost
+            papers = arxiv.lookup(wanted)
+        if len(ids) == 1:
+            for title in [*known, *(paper.title for paper in papers if paper)]:
+                progress("arxiv", 0, 1, title)
 
-        title, reference = arxiv.metadata(paper_id)
-        progress("arxiv", 0, 1, title)
-        if any(listed["title"] == title for listed in indexed):
-            return in_library(title, title)
-        progress("download", 0, 1, title)
-        source = UploadSource(io.BytesIO(arxiv.download(reference.arxiv_id, title)))
-        result = index_items([PDFIngestItem(title, source, reference)], progress)
-        if result.failed_pdfs:
-            raise RuntimeError(f"“{title}” was downloaded, but not indexed: {result.failed_pdfs[0]['error']}.")
-        if result.already_indexed:
-            return in_library(result.already_indexed[0]["indexed_title"], title)
-        return index_report(result)
-    return stream(work)
+        total, failed, down, untried = UpsertResult(), [], False, []
+        for done, (paper_id, paper) in enumerate(zip(wanted, papers, strict=True)):
+            if paper is None:
+                failed.append(f"arXiv has no paper {paper_id}. Check the link.")
+                continue
+            if paper.title in titles:
+                known.append(paper.title)
+                continue
+            if down:
+                untried.append(f"“{paper.title}”")
+                continue
+            paper_progress = of_many(progress, done, len(wanted), paper.title)
+            paper_progress("download", 0, 1, paper.title)
+            try:
+                source = UploadSource(io.BytesIO(arxiv.download(paper.reference.arxiv_id)))
+            except arxiv.ArxivError as e:
+                failed.append(f"Not added: “{paper.title}”: {e}")
+                down = isinstance(e, arxiv.ArxivDown)
+                continue
+            with LOCK:
+                index_item(PDFIngestItem(paper.title, source, paper.reference), paper_progress, total)
+
+        failed += [f"Not added: “{f['title']}”: {f['error']}." for f in total.failed_pdfs]
+        if untried:
+            failed.append(f"Not tried: {', '.join(untried)}.")
+        if failed and len(ids) == 1:
+            raise RuntimeError(failed[0])
+        notices = [in_library(title, title) for title in known]
+        notices += [in_library(p["indexed_title"], p["input_title"]) for p in total.already_indexed]
+        if total.processed_pdfs or total.duplicate_titles:
+            notices = index_report(replace(total, already_indexed=[], failed_pdfs=[])) + notices
+        return notices + [{"level": "warning", "text": text} for text in failed]
+    return stream(work, nullcontext())
 
 
 @app.post("/api/ask")

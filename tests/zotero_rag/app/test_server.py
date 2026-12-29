@@ -58,6 +58,7 @@ class FakeRAG:
 
 
 from zotero_rag.app import server
+from zotero_rag.ingest.arxiv import ArxivDown, ArxivError, Paper
 from zotero_rag.models import (
     Answer,
     IngestResult,
@@ -232,73 +233,139 @@ def test_a_zotero_collection_is_indexed_by_its_name(client, monkeypatch):
     assert index("Empty") == [{"level": "info", "text": "No PDF to index."}]
 
 
+PAPERS = {"2005.11401v4": ("RAG", "Lewis", "2020"), "2105.03011v1": ("Qasper", "Dasigi", "2021"),
+          "1706.03762v7": ("Attention", "Vaswani", "2017")}
+RAG_ID, QASPER_ID, ATTENTION_ID = PAPERS
+
+
 @pytest.fixture
 def arxiv(monkeypatch):
-    """arXiv with one paper; returns the calls it receives."""
-    calls = []
+    """arXiv with three papers; keeps the ids asked for, and a paper in ``broken`` has no PDF; one in ``refused`` is refused."""
+    papers = {server.arxiv.unversioned(i): Paper(title, f"About {title}", Reference([author], year, arxiv_id=i))
+              for i, (title, author, year) in PAPERS.items()}
+    fake = types.SimpleNamespace(asked=[], downloaded=[], broken=set(), refused=set(), papers=papers)
 
-    def metadata(paper_id):
-        calls.append(("metadata", paper_id))
-        return "RAG", Reference(["Lewis", "Perez", "Piktus"], "2020", arxiv_id="2005.11401v4")
+    def lookup(ids):
+        fake.asked.append(ids)
+        return [papers.get(server.arxiv.unversioned(i)) for i in ids]
 
-    def download(paper_id, title):
-        calls.append(("download", paper_id))
+    def download(paper_id):
+        assert not server.LOCK.locked()  # questions are answered meanwhile
+        fake.downloaded.append(paper_id)
+        if paper_id in fake.broken:
+            raise ArxivError("arXiv has no PDF for this paper.")
+        if paper_id in fake.refused:
+            raise ArxivDown("arXiv is refusing requests for now.")
         return b"%PDF-1"
 
-    monkeypatch.setattr(server.arxiv, "metadata", metadata)
+    monkeypatch.setattr(server.arxiv, "lookup", lookup)
     monkeypatch.setattr(server.arxiv, "download", download)
-    return calls
+    return fake
 
 
-def add_from_arxiv(client, link="https://arxiv.org/abs/2005.11401"):
-    return events(client.post("/api/index/arxiv", json={"id": link}))
+def add_from_arxiv(client, *ids):
+    return events(client.post("/api/index/arxiv", json={"ids": ids}))
+
+
+def texts(stream):
+    return [(notice["level"], notice["text"]) for notice in stream[-1]["result"]]
 
 
 def test_an_arxiv_link_is_downloaded_and_indexed_under_arxiv_s_metadata(client, arxiv):
-    stream = add_from_arxiv(client)
+    stream = add_from_arxiv(client, "https://arxiv.org/abs/2005.11401")
     assert [(e["stage"], e["message"]) for e in stream[:-1]] == [
         ("arxiv", "RAG"), ("download", "RAG"), ("encoding", "half")]
-    assert stream[-1]["result"] == [{"level": "success", "text": "Indexed 1 PDF(s), 7 chunks."}]
-    assert arxiv == [("metadata", "2005.11401"), ("download", "2005.11401v4")]
+    assert texts(stream) == [("success", "Indexed 1 PDF(s), 7 chunks.")]
+    assert (arxiv.asked, arxiv.downloaded) == ([["2005.11401"]], [RAG_ID])
     [item] = server.state["rag"].items
-    assert (item.title, item.reference.cite()) == ("RAG", "Lewis et al., 2020")
+    assert (item.title, item.reference.cite()) == ("RAG", "Lewis, 2020")
     assert item.source.uploaded_file.read() == b"%PDF-1"
 
 
-def test_something_else_than_an_arxiv_link_is_refused_without_contacting_it(client, arxiv):
-    assert client.post("/api/index/arxiv", json={"id": "https://evil.example/abs/2005.11401"}).status_code == 422
-    assert arxiv == []
+def test_several_arxiv_papers_are_looked_up_at_once_and_added_one_by_one(client, arxiv):
+    stream = add_from_arxiv(client, *PAPERS)
+    assert [(e["stage"], e["message"], round(e["fraction"], 2)) for e in stream[:-1]] == [
+        ("download", "Paper 1 of 3: RAG", 0.0), ("encoding", "Paper 1 of 3: RAG", 0.17),
+        ("download", "Paper 2 of 3: Qasper", 0.33), ("encoding", "Paper 2 of 3: Qasper", 0.5),
+        ("download", "Paper 3 of 3: Attention", 0.67), ("encoding", "Paper 3 of 3: Attention", 0.83)]
+    assert texts(stream) == [("success", "Indexed 3 PDF(s), 21 chunks.")]
+    assert arxiv.asked == [list(PAPERS)]
+
+
+def test_one_arxiv_paper_failing_is_named_and_the_others_are_added(client, arxiv):
+    arxiv.broken = {RAG_ID}
+    FakeRAG.outcomes = {"Qasper": UpsertResult(failed_pdfs=[{"title": "Qasper", "error": "its text could not be read"}])}
+    assert texts(add_from_arxiv(client, *PAPERS, "2601.99999")) == [
+        ("success", "Indexed 1 PDF(s), 7 chunks."),
+        ("warning", "Not added: “RAG”: arXiv has no PDF for this paper."),
+        ("warning", "arXiv has no paper 2601.99999. Check the link."),
+        ("warning", "Not added: “Qasper”: its text could not be read.")]
+
+
+def test_once_arxiv_refuses_the_papers_left_are_named_and_not_asked_for(client, arxiv):
+    arxiv.refused = {QASPER_ID}
+    assert texts(add_from_arxiv(client, *PAPERS, "2601.99999")) == [
+        ("success", "Indexed 1 PDF(s), 7 chunks."),
+        ("warning", "Not added: “Qasper”: arXiv is refusing requests for now."),
+        ("warning", "arXiv has no paper 2601.99999. Check the link."),
+        ("warning", "Not tried: “Attention”.")]
+    assert arxiv.downloaded == [RAG_ID, QASPER_ID]
+
+
+@pytest.mark.parametrize("ids", [["https://evil.example/abs/2005.11401"], [RAG_ID, "x"], [], ["2005.11401"] * 11])
+def test_something_else_than_arxiv_papers_is_refused_without_contacting_it(client, arxiv, ids):
+    assert client.post("/api/index/arxiv", json={"ids": ids}).status_code == 422
+    assert arxiv.asked == []
 
 
 def test_an_arxiv_paper_already_indexed_is_not_downloaded(client, arxiv):
     rag = server.rag()
-    rag.titles, rag.arxiv_ids = ["My file"], {"My file": "2005.11401v4"}
+    rag.titles, rag.arxiv_ids = ["My file", "Qasper"], {"My file": RAG_ID}
     assert add_from_arxiv(client, "2005.11401v1") == [
         {"type": "progress", "stage": "arxiv", "message": "My file", "fraction": 0.0},
         {"type": "done", "result": [{"level": "info", "text": "Already in your library: “My file”."}]}]
-    assert arxiv == []
+    assert arxiv.asked == []
 
-    rag.titles, rag.arxiv_ids = ["RAG"], {}  # uploaded by hand: known by its title alone
-    assert add_from_arxiv(client)[-1]["result"][0]["text"] == "Already in your library: “RAG”."
-    assert arxiv == [("metadata", "2005.11401")]
+    # Qasper was uploaded by hand: known by its title alone
+    assert texts(add_from_arxiv(client, *PAPERS)) == [
+        ("success", "Indexed 1 PDF(s), 7 chunks."),
+        ("info", "Already in your library: “My file”."), ("info", "Already in your library: “Qasper”.")]
+    assert arxiv.downloaded == [ATTENTION_ID]
 
 
 def test_an_arxiv_paper_uploaded_under_another_name_is_named_as_listed(client, arxiv):
-    FakeRAG.outcomes = {"RAG": UpsertResult(already_indexed=[{"indexed_title": "2005.11401"}])}
-    assert add_from_arxiv(client)[-1]["result"] == [
-        {"level": "info", "text": "Already in your library as “2005.11401”."}]
+    FakeRAG.outcomes = {"RAG": UpsertResult(already_indexed=[{"input_title": "RAG", "indexed_title": "2005.11401"}])}
+    assert texts(add_from_arxiv(client, RAG_ID)) == [("info", "Already in your library as “2005.11401”.")]
 
 
-def test_an_arxiv_paper_that_cannot_be_read_is_an_error(client, arxiv):
-    FakeRAG.outcomes = {"RAG": UpsertResult(failed_pdfs=[{"title": "RAG", "error": "its text could not be read"}])}
-    assert add_from_arxiv(client)[-1] == {
-        "type": "error", "message": "“RAG” was downloaded, but not indexed: its text could not be read."}
+def test_the_one_arxiv_paper_failing_is_an_error(client, arxiv):
+    error = lambda paper_id: add_from_arxiv(client, paper_id)[-1]
+    FakeRAG.outcomes = {"Qasper": UpsertResult(failed_pdfs=[{"title": "Qasper", "error": "its text could not be read"}])}
+    arxiv.broken = {RAG_ID}
+    assert error(QASPER_ID) == {"type": "error", "message": "Not added: “Qasper”: its text could not be read."}
+    assert error(RAG_ID) == {"type": "error", "message": "Not added: “RAG”: arXiv has no PDF for this paper."}
+    assert error("2601.99999") == {"type": "error", "message": "arXiv has no paper 2601.99999. Check the link."}
 
 
 def test_arxiv_is_not_contacted_while_grobid_is_down(client, arxiv, monkeypatch):
     monkeypatch.setattr(server, "grobid_is_alive", lambda url: False)
-    assert "GROBID is not running" in add_from_arxiv(client)[-1]["message"]
-    assert arxiv == []
+    assert "GROBID is not running" in add_from_arxiv(client, RAG_ID)[-1]["message"]
+    assert arxiv.asked == []
+
+
+def test_arxiv_is_searched_even_while_the_pipeline_works(client, arxiv, monkeypatch):
+    monkeypatch.setattr(server.arxiv, "search", lambda topic: (9318, [arxiv.papers["2005.11401"]]))
+    with server.LOCK:
+        assert client.post("/api/arxiv/search", json={"text": "retrieval"}).json() == {"total": 9318, "papers": [
+            {"id": RAG_ID, "title": "RAG", "cite": "Lewis, 2020", "abstract": "About RAG"}]}
+
+
+def test_a_failed_search_says_why(client, monkeypatch):
+    def refused(topic):
+        raise ArxivError("arXiv is refusing requests for now.")
+    monkeypatch.setattr(server.arxiv, "search", refused)
+    answer = client.post("/api/arxiv/search", json={"text": "retrieval"})
+    assert (answer.status_code, answer.json()) == (503, {"detail": "arXiv is refusing requests for now."})
 
 
 def test_the_page_and_the_server_tell_an_arxiv_link_the_same_way():

@@ -6,7 +6,7 @@ A question-answering system for your uploaded PDFs or Zotero library featuring a
 
 **3-Stage RAG Pipeline**: Qdrant Retrieval → CrossEncoder reranking → Extractive QA
 
-- **Flexible PDF sources**: PDF upload, Zotero library selection or an arXiv link
+- **Flexible PDF sources**: PDF upload, Zotero library selection, an arXiv link or a search on arXiv
 - GROBID sentence-level parsing with coordinates for precise PDF highlighting
 - Dense + Sparse retrieval with Qdrant hybrid search
 - Fixed pipeline settings, measured on benchmarks rather than tuned per question
@@ -101,7 +101,7 @@ uncomment the two Zotero lines in `docker-compose.yml`; uploading PDFs needs no 
 │   ├── models.py               # Data classes
 │   ├── device.py               # Compute-device selection
 │   ├── ingest/                 # From Zotero, arXiv or a folder to parsed chunks
-│   │   ├── arxiv.py            # A paper's metadata and PDF from its arXiv link
+│   │   ├── arxiv.py            # Search on arXiv; a paper's metadata and PDF from its id
 │   │   ├── zotero_db.py        # Zotero SQLite database interface
 │   │   ├── pdf_cache_manager.py # Local PDF cache management
 │   │   ├── pdf_processor.py    # GROBID client and TEI parsing
@@ -179,7 +179,10 @@ moves it elsewhere (the Docker image sets it to a mounted volume).
 - **Upload**: drop PDFs anywhere on the page, or use the clip next to the question box
 - **arXiv**: paste the link or id of one paper in the question box and press Enter: Glisk
   downloads its PDF and takes title, authors and year from arXiv. A question that mentions
-  a link stays a question. arXiv is contacted only when you add a paper, and receives only its id
+  a link stays a question
+- **Search arXiv**: type a topic in Library's field and press the button beside it, tick the
+  papers you want and add them. Topics and paper ids are sent to arXiv only when you search
+  or add. arXiv does not endorse Glisk
 - **Zotero**: open Library in the sidebar, pick a collection (or the whole library) and index it
 - **Models on this computer**, at the bottom of Library, shows the disk they take and removes them
 - Library also filters the indexed PDFs, removes the selected ones, or clears the index
