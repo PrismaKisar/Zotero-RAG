@@ -1,7 +1,10 @@
 """Embedding manager for dense and sparse vector generation."""
 
+from pathlib import Path
+
 import numpy as np
 from fastembed import SparseTextEmbedding
+from huggingface_hub import snapshot_download, try_to_load_from_cache
 from sentence_transformers import SentenceTransformer
 
 from zotero_rag.device import resolve_device
@@ -11,6 +14,10 @@ DEFAULT_ENCODE_BATCH_SIZE = 32
 # the Qdrant collection is named after it, so a second model builds a second
 # index instead of corrupting the first.
 DEFAULT_DENSE_MODEL = "google/embeddinggemma-300m"
+# Google's repository asks for an account; this copy of the same files, byte for byte at
+# this commit, does not. Only the download changes: indexes keep the name above.
+DENSE_COPY = "unsloth/embeddinggemma-300m"
+DENSE_COPY_REVISION = "bfa3c846ac738e62aa61806ef9112d34acb1dc5a"
 # The reranker reads 512 tokens, and the dense comparison (benchmark/studies/retrieval_models.py)
 # measured every model at this window, so the index embeds what the reranker sees.
 MAX_TOKENS = 512
@@ -19,6 +26,22 @@ MAX_TOKENS = 512
 def _sparse(embedding) -> dict[str, list]:
     """A FastEmbed sparse embedding in the shape Qdrant takes."""
     return {"indices": embedding.indices.tolist(), "values": embedding.values.tolist()}
+
+
+def _dense_source(model_name: str) -> str:
+    """Where to load the model from: for the default one, a folder with its files.
+
+    A folder and not the copy's name with its revision, which would still read some
+    files from the copy's latest version.
+    """
+    if model_name != DEFAULT_DENSE_MODEL:
+        return model_name
+    # The largest file and the last one the loader fetches: with both, Google's download is complete.
+    weights, last = (try_to_load_from_cache(model_name, file)
+                     for file in ("model.safetensors", "3_Dense/model.safetensors"))
+    if isinstance(weights, str) and isinstance(last, str):
+        return str(Path(weights).parent)
+    return snapshot_download(DENSE_COPY, revision=DENSE_COPY_REVISION)
 
 
 class EmbeddingManager:
@@ -46,7 +69,7 @@ class EmbeddingManager:
         # MPS encodes QASA at 29 chunks/s against 16 for the old ONNX bge on CPU. The
         # model's query/document prompts are applied by encode_query/encode_document.
         # BM25 is a tokenizer plus IDF, so FastEmbed's CPU path is all it needs.
-        self.dense_model = SentenceTransformer(self.dense_model_name, device=self.device)
+        self.dense_model = SentenceTransformer(_dense_source(dense_model_name), device=self.device)
         self.dense_model.max_seq_length = MAX_TOKENS
         self.sparse_model = SparseTextEmbedding(model_name=self.sparse_model_name,
                                                 cuda=self.device == "cuda")

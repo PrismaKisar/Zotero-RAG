@@ -28,12 +28,9 @@ import jdk4py
 import platformdirs
 import requests
 import uvicorn
-from huggingface_hub import auth_check, login, try_to_load_from_cache
-from huggingface_hub.errors import GatedRepoError, HfHubHTTPError
 
 from zotero_rag.app import model_cache, server
 from zotero_rag.ingest.pdf_processor import grobid_is_alive
-from zotero_rag.retrieval.embedding_manager import DEFAULT_DENSE_MODEL
 
 PORT = 8501
 APP_URL = f"http://localhost:{PORT}"
@@ -50,25 +47,6 @@ def app_is_running() -> bool:
         return "grobid" in requests.get(f"{APP_URL}/api/status", timeout=10).json()
     except (requests.RequestException, ValueError, TypeError):
         return False
-
-
-def ensure_model_access() -> None:
-    """The search model is behind a licence: guide the user through it, once."""
-    page = f"https://huggingface.co/{DEFAULT_DENSE_MODEL}"
-    while not try_to_load_from_cache(DEFAULT_DENSE_MODEL, "config.json"):
-        try:
-            return auth_check(DEFAULT_DENSE_MODEL)
-        except GatedRepoError:
-            print(f"\nThe search model asks for a free Hugging Face account, one time only:\n"
-                  f"  1. sign in and accept the licence on {page}\n"
-                  f"  2. create a token of type Read on https://huggingface.co/settings/tokens\n"
-                  f"  3. paste it here (it stays hidden)\n")
-            if not sys.stdin.isatty():
-                sys.exit("Run this command in a terminal to enter the token.")
-            try:
-                login()
-            except (ValueError, HfHubHTTPError) as error:
-                print(f"That token was not accepted: {error}")
 
 
 def install_grobid(folder: Path) -> Path:
@@ -104,7 +82,10 @@ def start_grobid(logs: Path) -> subprocess.Popen | None:
         print("GROBID does not run natively on Windows. To add PDFs, start it in Docker:\n"
               "  docker run --rm -p 8070:8070 grobid/grobid:0.9.0-crf")
         return None
-    home = install_grobid(GROBID_FOLDER)
+    try:
+        home = install_grobid(GROBID_FOLDER)
+    except OSError as error:
+        sys.exit(f"GROBID could not be downloaded: {error}")
     logs.mkdir(parents=True, exist_ok=True)
     with (logs / "grobid.log").open("wb") as log:
         return subprocess.Popen([jdk4py.JAVA, "@grobid.args"], cwd=home, stdout=log, stderr=log)
@@ -123,12 +104,14 @@ def run() -> None:
         print(f"Already running on {APP_URL}")
         webbrowser.open(APP_URL)
         return
-    ensure_model_access()
     # uvicorn hands SIGTERM back once it has shut down; as an exit, it reaches the finally below.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     grobid = start_grobid(Path(server.state["config"].output_base_dir, "logs"))
     try:
         threading.Thread(target=open_page_when_ready, daemon=True).start()
+        if not any(model["role"] == "Search" for model in model_cache.downloaded()):
+            print("The search model, EmbeddingGemma, is provided under and subject to the Gemma Terms of Use: "
+                  "https://ai.google.dev/gemma/terms")
         print(f"Starting on {APP_URL}. Press Ctrl+C to stop.", flush=True)
         uvicorn.run(server.app, port=PORT, log_level="warning")
     except KeyboardInterrupt:

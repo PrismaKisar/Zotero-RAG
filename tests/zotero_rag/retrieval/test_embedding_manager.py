@@ -59,6 +59,8 @@ class FakeSparse:
 def fake_models(monkeypatch):
     monkeypatch.setattr(em, "SentenceTransformer", FakeDense)
     monkeypatch.setattr(em, "SparseTextEmbedding", FakeSparse)
+    monkeypatch.setattr(em, "try_to_load_from_cache", lambda *args: None)
+    monkeypatch.setattr(em, "snapshot_download", lambda repo, revision: f"/{repo}@{revision}")
 
 
 @pytest.mark.parametrize("device", ["cpu", "mps", "cuda"])
@@ -102,6 +104,31 @@ def test_encode_query_uses_the_query_prompt():
     assert manager.dense_model.calls == [("query", 1)]
     assert len(encoded["dense"]) == DIM
     assert encoded["sparse"] == {"indices": [0], "values": [1.0]}
+
+
+def test_the_default_model_comes_from_the_public_copy_and_keeps_its_name():
+    manager = em.EmbeddingManager(device="cpu")
+    assert manager.dense_model.model_name == f"/{em.DENSE_COPY}@{em.DENSE_COPY_REVISION}"
+    assert manager.dense_model_name == em.DEFAULT_DENSE_MODEL  # the indexes are filed under it
+
+
+def test_a_complete_download_from_google_is_used(monkeypatch):
+    monkeypatch.setattr(em, "try_to_load_from_cache", lambda name, file: f"/google/{file}")
+    monkeypatch.setattr(em, "snapshot_download", lambda *args, **kwargs: pytest.fail("already here"))
+    manager = em.EmbeddingManager(device="cpu")
+    assert manager.dense_model.model_name == "/google"
+    assert manager.dense_model_name == em.DEFAULT_DENSE_MODEL
+
+
+@pytest.mark.parametrize("missing", ["model.safetensors", "3_Dense/model.safetensors"])
+def test_an_incomplete_download_from_google_is_not_used(monkeypatch, missing):
+    monkeypatch.setattr(em, "try_to_load_from_cache",
+                        lambda name, file: None if file == missing else f"/google/{file}")
+    assert em.EmbeddingManager(device="cpu").dense_model.model_name.startswith(f"/{em.DENSE_COPY}")
+
+
+def test_another_model_is_loaded_by_name():
+    assert em.EmbeddingManager("org/other", device="cpu").dense_model.model_name == "org/other"
 
 
 def test_each_model_default_is_named_in_one_module_only():

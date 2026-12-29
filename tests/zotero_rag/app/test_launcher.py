@@ -1,4 +1,4 @@
-"""The `glisk` command, with stand-ins for Java, the GROBID download and Hugging Face."""
+"""The `glisk` command, with stand-ins for Java, the GROBID download and the models."""
 
 import hashlib
 import subprocess
@@ -7,7 +7,6 @@ import tarfile
 import types
 
 import pytest
-from huggingface_hub.errors import GatedRepoError
 
 from zotero_rag.app import launcher, model_cache, server
 
@@ -69,7 +68,7 @@ def launch(archive, tmp_path, monkeypatch):
     monkeypatch.setattr(launcher.jdk4py, "JAVA", java)
     monkeypatch.setattr(launcher, "GROBID_FOLDER", tmp_path / "cache")
     monkeypatch.setattr(launcher, "grobid_is_alive", lambda url: False)
-    monkeypatch.setattr(launcher, "ensure_model_access", lambda: None)
+    monkeypatch.setattr(model_cache, "downloaded", list)
     monkeypatch.setattr(launcher, "open_page_when_ready", lambda: None)
     monkeypatch.setattr(launcher, "app_is_running", lambda: False)
     monkeypatch.setattr(launcher.signal, "signal", lambda *args: None)
@@ -96,6 +95,26 @@ def test_grobid_stops_with_the_app_however_it_ends(launch, monkeypatch, ending):
     assert started[0].poll() is not None
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="GROBID does not run natively there")
+@pytest.mark.parametrize("role,shown", [("Search", False), ("Ranking", True)])
+def test_the_terms_are_shown_until_the_search_model_is_here(launch, monkeypatch, capsys, role, shown):
+    monkeypatch.setattr(model_cache, "downloaded", lambda: [{"name": "org/m", "role": role, "size": 1}])
+    monkeypatch.setattr(launcher.uvicorn, "run", lambda *args, **kwargs: None)
+    launcher.run()
+    assert ("ai.google.dev/gemma/terms" in capsys.readouterr().out) is shown
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="GROBID does not run natively there")
+def test_a_grobid_download_cut_short_says_so(launch, monkeypatch):
+    def cut(source, target):
+        raise ConnectionResetError("connection reset")
+
+    monkeypatch.setattr(launcher.shutil, "copyfileobj", cut)
+    with pytest.raises(SystemExit, match="GROBID could not be downloaded: connection reset"):
+        launcher.run()
+    assert not list(launcher.GROBID_FOLDER.iterdir())
+
+
 def test_a_second_start_only_opens_the_page(launch, monkeypatch):
     started, opened = launch
     monkeypatch.setattr(launcher, "app_is_running", lambda: True)
@@ -108,35 +127,6 @@ def test_a_second_start_only_opens_the_page(launch, monkeypatch):
 def test_another_program_on_the_port_is_not_the_app(monkeypatch, answer, ours):
     monkeypatch.setattr(launcher.requests, "get", lambda *a, **k: types.SimpleNamespace(json=lambda: answer))
     assert launcher.app_is_running() is ours
-
-
-def test_the_licence_is_asked_for_until_the_model_is_reachable(monkeypatch, capsys):
-    attempts = []
-
-    def auth_check(name):
-        attempts.append(name)
-        if len(attempts) < 3:
-            raise GatedRepoError("gated", response=types.SimpleNamespace(headers={}, request=None))
-
-    logins = iter([ValueError("bad token"), None])
-
-    def login():
-        if error := next(logins):
-            raise error
-
-    monkeypatch.setattr(launcher, "try_to_load_from_cache", lambda *args: None)
-    monkeypatch.setattr(launcher, "auth_check", auth_check)
-    monkeypatch.setattr(launcher, "login", login)
-    monkeypatch.setattr(launcher.sys, "stdin", types.SimpleNamespace(isatty=lambda: True))
-    launcher.ensure_model_access()
-    assert len(attempts) == 3
-    assert "bad token" in capsys.readouterr().out
-
-
-def test_a_model_already_here_needs_no_network(monkeypatch):
-    monkeypatch.setattr(launcher, "try_to_load_from_cache", lambda *args: "/cache/config.json")
-    monkeypatch.setattr(launcher, "auth_check", lambda name: pytest.fail("offline"))
-    launcher.ensure_model_access()
 
 
 @pytest.fixture

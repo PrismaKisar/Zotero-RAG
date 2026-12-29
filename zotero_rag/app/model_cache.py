@@ -7,10 +7,11 @@ from huggingface_hub import scan_cache_dir
 from huggingface_hub.errors import CacheNotFound
 
 from zotero_rag.answering.qa_engine import DEFAULT_QA_MODEL
-from zotero_rag.retrieval.embedding_manager import DEFAULT_DENSE_MODEL
+from zotero_rag.retrieval.embedding_manager import DEFAULT_DENSE_MODEL, DENSE_COPY
 from zotero_rag.retrieval.reranker import DEFAULT_RERANKER_MODEL
 
-MODELS = {DEFAULT_DENSE_MODEL: "Search", DEFAULT_RERANKER_MODEL: "Ranking", DEFAULT_QA_MODEL: "Answers"}
+MODELS = {DEFAULT_DENSE_MODEL: "Search", DENSE_COPY: "Search",
+          DEFAULT_RERANKER_MODEL: "Ranking", DEFAULT_QA_MODEL: "Answers"}
 
 
 def _cached():

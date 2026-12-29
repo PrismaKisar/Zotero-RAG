@@ -20,6 +20,8 @@ to ask a question.
 
 Usage:
   python -m benchmark.studies.retrieval_models --golden-dir data/dev/qasa
+
+EmbeddingGemma comes from Google's repository, which asks for a Hugging Face login.
 """
 
 import argparse

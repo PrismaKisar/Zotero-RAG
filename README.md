@@ -18,7 +18,6 @@ A question-answering system for your uploaded PDFs or Zotero library featuring a
 
 - [uv](https://docs.astral.sh/uv/getting-started/installation/), which installs the app and the Python it needs
 - macOS 15 or later, or Linux with `fontconfig` (most desktops have it); on Windows, [Docker](#with-docker)
-- A free Hugging Face account, to download the search model (its licence has to be accepted once)
 - About 6 GB of disk: 3.6 GB of models, the rest libraries and GROBID
 - Zotero (with local PDF storage) **OR** PDF files on your device
 - For the benchmarks only, Qdrant and Ollama: `docker compose --profile benchmark up -d qdrant ollama`
@@ -97,8 +96,8 @@ glisk
 ```
 
 `glisk` starts GROBID and the app and opens the page; Ctrl+C stops both. No
-Docker and no Java to install. The first start guides you through the Hugging Face
-licence and downloads GROBID and the models; the page shows what is ready.
+Docker and no Java to install. The first start downloads GROBID and the models, with
+no account needed; the page shows what is ready.
 
 | Command | |
 |---|---|
@@ -132,11 +131,8 @@ containers, clone the repository and run:
 docker compose up
 ```
 
-Then open `http://localhost:8501`. The app container needs a Hugging Face token
-with access to [the search model](https://huggingface.co/google/embeddinggemma-300m):
-put `HF_TOKEN=...` in a `.env` file next to `docker-compose.yml`. To index a Zotero
-library, first uncomment the two Zotero lines in `docker-compose.yml`; uploading
-PDFs needs no change.
+Then open `http://localhost:8501`. To index a Zotero library, first
+uncomment the two Zotero lines in `docker-compose.yml`; uploading PDFs needs no change.
 
 ## Usage
 
@@ -255,3 +251,6 @@ If you use this system in your research, please cite:
 ## License
 
 This project is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE) for details.
+
+The search model, EmbeddingGemma, is not part of this repository: it is provided under
+and subject to the [Gemma Terms of Use](https://ai.google.dev/gemma/terms).

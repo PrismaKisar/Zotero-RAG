@@ -6,7 +6,6 @@ services:
     environment:
       GROBID_URL: http://grobid:8070
       OUTPUT_DIR: /app/output
-      HF_TOKEN: ${HF_TOKEN:-}  # from .env: the search model is behind a licence
       # ZOTERO_DATA_DIR: /zotero  # with the Zotero volume below
     volumes:
       - ./output:/app/output
