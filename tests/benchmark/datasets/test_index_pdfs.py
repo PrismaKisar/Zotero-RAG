@@ -1,3 +1,7 @@
+import pytest
+
+from zotero_rag.models import UpsertResult
+
 
 def test_collection_suffix_isolates_chunk_and_registry_collections():
     """Two corpora must not share a retrieval pool, nor a title registry."""
@@ -47,7 +51,7 @@ def test_each_pdf_is_upserted_on_its_own(monkeypatch, tmp_path):
     import sys
     import types
 
-    upserts = []
+    upserts, unreadable = [], []
 
     class _FakeRag:
         def __init__(self, **kwargs):
@@ -59,7 +63,8 @@ def test_each_pdf_is_upserted_on_its_own(monkeypatch, tmp_path):
 
         def upsert_pdfs(self, pdfs):
             upserts.append([p.title for p in pdfs])
-            return types.SimpleNamespace(indexed_chunks=3)
+            return UpsertResult(indexed_chunks=3, failed_pdfs=[
+                {"title": p.title, "error": "no text"} for p in pdfs if p.title in unreadable])
 
     monkeypatch.setitem(sys.modules, "zotero_rag.pipeline",
                         types.SimpleNamespace(ZoteroRAG=_FakeRag))
@@ -68,3 +73,8 @@ def test_each_pdf_is_upserted_on_its_own(monkeypatch, tmp_path):
 
     assert index_pdfs(tmp_path, tmp_path, "g", "q") == {"a": "a-hash", "b": "b-hash"}
     assert upserts == [["a"], ["b"]]
+
+    unreadable.append("a")
+    with pytest.raises(RuntimeError, match="1 PDFs not indexed, no map written: a: no text"):
+        index_pdfs(tmp_path, tmp_path, "g", "q")
+    assert upserts[2:] == [["a"], ["b"]]  # the others are indexed all the same

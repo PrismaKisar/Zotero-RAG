@@ -14,6 +14,7 @@ dependencies = [
     "pymupdf (>=1.26.7,<2)",
     "numpy (>=2.4.1,<3)",
     "requests (>=2.32.0,<3)",
+    "urllib3 (>=2.3,<3)",  # requests' own: 2.3 added the shutdown that stops a slow arXiv
     "grobid-client-python (>=0.1.4,<0.2)",
     # Later versions drop torch.jit.script, which transformers 4 needs to load the DeBERTa reader.
     "torch (>=2.10.0,<2.14)",

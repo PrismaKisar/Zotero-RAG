@@ -22,10 +22,13 @@ def feed(entry=""):
 
 @pytest.fixture
 def server(monkeypatch):
-    """Answers every request with ``reply``: status, body, extra headers. Keeps the requests it got."""
+    """Answers every request with ``reply``: status, body, extra headers; or, if ``trickle`` has
+    headers, with those and a body that comes a byte at a time. Keeps the requests it got."""
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             http.requests.append((self.path, dict(self.headers), time.monotonic()))
+            if http.trickle is not None:
+                return self.trickle(http.trickle)
             status, body, headers = http.reply
             self.send_response(status)
             for name, value in ({"Content-Length": len(body)} | headers).items():
@@ -36,11 +39,25 @@ def server(monkeypatch):
                 self.wfile.flush()
                 http.stalled.wait(5)
 
+        def trickle(self, headers):
+            self.send_response(200)
+            for name, value in headers.items():
+                self.send_header(name, str(value))
+            self.end_headers()
+            self.wfile.write(b"%PDF-")
+            for _ in range(100):  # a byte every 0.05 s, for 5 s
+                if http.stalled.wait(0.05):
+                    return
+                try:
+                    self.wfile.write(b"x")
+                except OSError:
+                    return
+
         def log_message(self, *args):
             pass
 
     http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    http.requests, http.reply, http.stalled = [], (200, feed(ENTRY), {}), threading.Event()
+    http.requests, http.reply, http.trickle, http.stalled = [], (200, feed(ENTRY), {}), None, threading.Event()
     threading.Thread(target=http.serve_forever, args=(0.01,), daemon=True).start()
     address = f"http://127.0.0.1:{http.server_port}"
     monkeypatch.setattr(arxiv, "API", f"{address}/api/query")
@@ -61,6 +78,7 @@ def server(monkeypatch):
     ("https://arxiv.org/html/2411.18583v1", "2411.18583v1"),
     ("https://doi.org/10.48550/arXiv.2005.11401", "2005.11401"),
     ("arXiv:2005.11401", "2005.11401"),
+    ("arXiv: 2005.11401", "2005.11401"),
     ("  2005.11401\n", "2005.11401"),
     ("0704.0001", "0704.0001"),
     ("hep-th/9901001", "hep-th/9901001"),
@@ -144,14 +162,23 @@ def test_no_pdf_is_an_error_that_says_why(server, reply, message, monkeypatch):
     assert len(server.requests) == 1
 
 
-def test_a_pdf_too_large_or_too_slow_is_given_up(server, monkeypatch):
+def test_a_pdf_too_large_is_given_up(server, monkeypatch):
     server.reply = (200, b"%PDF-" + b"x" * 5000, {})
-    monkeypatch.setattr(arxiv, "MAX_SECONDS", -1)
-    with pytest.raises(arxiv.ArxivError, match=INCOMPLETE):
-        arxiv.download("2005.11401", "RAG")
     monkeypatch.setattr(arxiv, "MAX_MB", 0.001)
     with pytest.raises(arxiv.ArxivError, match="too much"):
         arxiv.download("2005.11401", "RAG")
+
+
+@pytest.mark.parametrize("headers", [{"Content-Length": 1000}, {}])  # without: its end looks like a complete answer
+def test_an_answer_that_trickles_in_is_given_up_on_time(server, monkeypatch, headers):
+    server.trickle = headers
+    monkeypatch.setattr(arxiv, "API_SECONDS", 0.5)
+    monkeypatch.setattr(arxiv, "PDF_SECONDS", 0.5)
+    for ask in (lambda: arxiv.metadata("2005.11401"), lambda: arxiv.download("2005.11401", "RAG")):
+        started = time.monotonic()
+        with pytest.raises(arxiv.ArxivError, match="took too long"):
+            ask()
+        assert time.monotonic() - started < 1
 
 
 def test_offline_and_a_silent_arxiv_are_told_apart(server, monkeypatch):
@@ -178,3 +205,4 @@ def test_requests_are_spaced_even_after_a_failure(server, monkeypatch):
 def test_the_waits_respect_arxiv_s_terms_and_end_within_a_minute():
     assert arxiv.PAUSE >= 3
     assert arxiv.PAUSE + sum(arxiv.TIMEOUT) < 60
+    assert arxiv.PAUSE + arxiv.TIMEOUT[0] + arxiv.API_SECONDS < 60

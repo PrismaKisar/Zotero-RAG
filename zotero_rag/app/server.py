@@ -228,6 +228,11 @@ def stream(work) -> StreamingResponse:
     return StreamingResponse(lines(), media_type="application/x-ndjson")
 
 
+def require_grobid() -> None:
+    if not grobid_is_alive(state["config"].grobid_url):
+        raise ConnectionError("GROBID is not running: PDFs can be added once it is ready.")
+
+
 def index_items(items: list[PDFIngestItem], progress) -> UpsertResult:
     """Index the papers one at a time, so that one failing leaves the others saved.
 
@@ -249,6 +254,8 @@ def index_items(items: list[PDFIngestItem], progress) -> UpsertResult:
         except Exception as e:
             logging.getLogger(__name__).exception("Indexing '%s' failed", item.title)
             result = UpsertResult(failed_pdfs=[{"title": item.title, "error": str(e)}])
+        if result.failed_pdfs:
+            require_grobid()  # the pipeline reports GROBID going down as this paper's failure
         for f in fields(total):
             setattr(total, f.name, getattr(total, f.name) + getattr(result, f.name))
     return total
@@ -396,8 +403,7 @@ def index_arxiv(body: ArxivPaper):
             if listed["arxiv_id"] and arxiv.same_paper(listed["arxiv_id"], paper_id):
                 progress("arxiv", 0, 1, listed["title"])
                 return in_library(listed["title"], listed["title"])
-        if not grobid_is_alive(state["config"].grobid_url):  # before a download that would be lost
-            raise ConnectionError("GROBID is not running yet: PDFs can be added once it is ready.")
+        require_grobid()  # before a download that would be lost
 
         title, reference = arxiv.metadata(paper_id)
         progress("arxiv", 0, 1, title)

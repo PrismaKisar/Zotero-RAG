@@ -431,6 +431,21 @@ def test_zotero_metadata_wins_over_the_pdf_header_and_both_are_kept():
     assert qdrant.references == {"z": zotero, "u": Reference(["FromPdf"], "2020")}
 
 
+def test_a_failed_index_check_does_not_undo_a_paper_already_indexed():
+    class _Unsure(_IndexQdrant):
+        def is_pdf_indexed(self, pdf_hash):
+            raise RuntimeError("timed out")
+
+        def delete_pdf_from_index(self, pdf_hash):
+            raise AssertionError("deleted a paper this run did not add")
+
+    qdrant = _Unsure()
+    rag = _indexing_rag(qdrant, _Processor({"p": [("intro", "a")]}))
+    rag.embedding_manager = None  # reaching it fails, and what the run added is undone
+    result = rag.upsert_pdfs([_pdf("p", "Paper", newly_cached=False)])
+    assert [f["error"] for f in result.failed_pdfs] == ["timed out"]
+
+
 def test_adding_an_indexed_paper_again_completes_its_reference():
     qdrant = _IndexQdrant(indexed={"p"})
     qdrant.references["p"] = Reference(["FromArxiv"], "2020", arxiv_id="2005.11401v4")

@@ -806,7 +806,7 @@ async function exchange(userContent, label, run) {
 // ---- Ask --------------------------------------------------------------
 const question = $("#question");
 // One link or id of an arXiv paper and nothing else; the server has the same pattern (ingest/arxiv.py).
-const ARXIV = /^(?:(?:https?:\/\/)?(?:(?:www\.|export\.)?arxiv\.org\/(?:abs|pdf|html)\/|doi\.org\/10\.48550\/arxiv\.)|arxiv:)?((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?)(?:\.pdf)?\/?(?:[?#]\S*)?$/i;
+const ARXIV = /^(?:(?:https?:\/\/)?(?:(?:www\.|export\.)?arxiv\.org\/(?:abs|pdf|html)\/|doi\.org\/10\.48550\/arxiv\.)|arxiv: ?)?((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?)(?:\.pdf)?\/?(?:[?#]\S*)?$/i;
 
 function updateSend() {
   const text = question.value.trim(), send = $("#send");
@@ -881,7 +881,7 @@ function index(sources, url, payload, label = "Preparing") {
     } finally {
       await loadLibrary();  // a run that stops midway has indexed some papers
     }
-    record({ kind: "index", sources, report }, `Added ${sources.length === 1 ? sources[0] : plural(sources.length, "PDF")}`);
+    if (report.some((r) => r.level !== "info")) record({ kind: "index", sources, report }, `Added ${sources.length === 1 ? sources[0] : plural(sources.length, "PDF")}`);
     body.append(notes(report));
     if (titles.length && report.some((r) => r.level === "success")) {
       body.append(el("p", { className: "ready", textContent: `Ready: ask anything about your ${plural(titles.length, "PDF")}.` }));
@@ -897,6 +897,7 @@ async function addFromArxiv(link) {
   if (!running) return;
   question.value = "";
   question.oninput();
+  question.focus();  // sent with the button, which is now disabled
   if (await running || question.value) return;
   question.value = link;
   question.oninput();

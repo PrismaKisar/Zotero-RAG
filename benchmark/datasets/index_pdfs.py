@@ -28,7 +28,12 @@ from pathlib import Path
 
 def index_pdfs(pdf_dir: Path, work_dir: Path, grobid_url: str, qdrant_url: str,
                qdrant_collection_suffix: str = "") -> dict[str, str]:
-    """Ingest and index every PDF in ``pdf_dir``, return {paper_id: pdf_hash}."""
+    """Ingest and index every PDF in ``pdf_dir``, return {paper_id: pdf_hash}.
+
+    Raises:
+        RuntimeError: If a PDF could not be indexed. In the map, its questions
+            would be scored as retrieval misses.
+    """
     from zotero_rag.pipeline import (
         ZoteroRAG,  # heavy import (torch/transformers), kept out of the pure path
     )
@@ -42,12 +47,17 @@ def index_pdfs(pdf_dir: Path, work_dir: Path, grobid_url: str, qdrant_url: str,
     # One PDF per upsert: a failure aborts its upsert, so batching every PDF
     # would lose all of them to one error. Indexed PDFs are skipped, so a rerun
     # resumes.
-    chunks, started = 0, time.perf_counter()
+    chunks, failed, started = 0, [], time.perf_counter()
     for cached in ingest_result.ingested_pdfs:
-        chunks += rag.upsert_pdfs([cached]).indexed_chunks
+        result = rag.upsert_pdfs([cached])
+        chunks += result.indexed_chunks
+        failed += result.failed_pdfs
     elapsed = time.perf_counter() - started
     if chunks:
         print(f"indexed {chunks} chunks in {elapsed:.0f}s ({elapsed / chunks:.2f}s per chunk)")
+    if failed:
+        raise RuntimeError(f"{len(failed)} PDFs not indexed, no map written: "
+                           + "; ".join(f"{f['title']}: {f['error']}" for f in failed))
     return {cached.title: cached.pdf_hash for cached in ingest_result.ingested_pdfs}
 
 

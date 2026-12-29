@@ -342,6 +342,7 @@ dependencies = [
     { name = "sentencepiece" },
     { name = "torch" },
     { name = "transformers" },
+    { name = "urllib3" },
     { name = "uvicorn" },
 ]
 
@@ -371,6 +372,7 @@ requires-dist = [
     { name = "sentencepiece", specifier = ">=0.2.1,<0.3" },
     { name = "torch", specifier = ">=2.10.0,<2.14" },
     { name = "transformers", specifier = ">=4.44,<5" },
+    { name = "urllib3", specifier = ">=2.3,<3" },
     { name = "uvicorn", specifier = ">=0.54.0,<1" },
 ]
 

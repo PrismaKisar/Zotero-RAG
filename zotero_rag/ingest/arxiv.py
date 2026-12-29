@@ -6,6 +6,7 @@ lock held, so there is one connection at a time, as arXiv asks.
 """
 
 import re
+import threading
 import time
 import xml.etree.ElementTree as ET
 
@@ -19,12 +20,13 @@ ATOM = {"atom": "http://www.w3.org/2005/Atom"}
 
 PAUSE = 3  # seconds between requests: the API's terms of use
 TIMEOUT = (5, 30)  # seconds to connect, and without receiving anything
-MAX_SECONDS = 300  # for a whole answer, however slowly it trickles in
+API_SECONDS = 30  # for a whole answer, however slowly it trickles in
+PDF_SECONDS = 180  # a 20 MB paper at 1 Mbit/s
 MAX_MB = 100
 
 # The page has the same pattern (ARXIV in web/index.html), to tell a link from a question.
 LINK = re.compile(
-    r"(?:(?:https?://)?(?:(?:www\.|export\.)?arxiv\.org/(?:abs|pdf|html)/|doi\.org/10\.48550/arxiv\.)|arxiv:)?"
+    r"(?:(?:https?://)?(?:(?:www\.|export\.)?arxiv\.org/(?:abs|pdf|html)/|doi\.org/10\.48550/arxiv\.)|arxiv: ?)?"
     r"((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?/\d{7})(?:v\d+)?)(?:\.pdf)?/?(?:[?#]\S*)?",
     re.IGNORECASE | re.ASCII)
 
@@ -65,8 +67,12 @@ def surname(name: str) -> str:
     return " ".join(words[max(start, 0):])
 
 
-def _get(url: str, params: dict | None = None) -> bytes | None:
-    """The answer's body: None if arXiv has no such thing, empty if it was cut short."""
+def _get(url: str, seconds: float, params: dict | None = None) -> bytes | None:
+    """The answer's body: None if arXiv has no such thing, empty if it was cut short.
+
+    ``seconds`` bounds the whole answer. A timer ends it, as a read waits for as
+    long as some bytes keep coming.
+    """
     global _last_request
     time.sleep(max(0, _last_request + PAUSE - time.monotonic()))
     started = time.monotonic()
@@ -79,17 +85,22 @@ def _get(url: str, params: dict | None = None) -> bytes | None:
                 raise ArxivError("arXiv is refusing requests for now. Try again in a few minutes.")
             if response.status_code != 200:
                 raise ArxivError(f"arXiv answered with an error ({response.status_code}). Try again later.")
-            body = bytearray()
+            parts, size = [], 0  # joined at the end: macOS keeps the memory of a buffer that grows
+            timer = threading.Timer(started + seconds - time.monotonic(), response.raw.shutdown)
+            timer.start()
             try:
-                for part in response.iter_content(1024):  # small: each waits until it is full
-                    body += part
-                    if len(body) > MAX_MB * 1_000_000:
+                for part in response.iter_content(1 << 16):
+                    parts.append(part)
+                    size += len(part)
+                    if size > MAX_MB * 1_000_000:
                         raise ArxivError(f"arXiv sent more than {MAX_MB} MB, too much for Glisk.")
-                    if time.monotonic() - started > MAX_SECONDS:
-                        return b""
-            except requests.RequestException:
-                return b""
-            return bytes(body)
+            except (requests.RequestException, ValueError):  # ValueError: a TLS read on a socket shut down
+                parts = []
+            finally:
+                timer.cancel()
+            if time.monotonic() - started >= seconds:
+                raise requests.Timeout
+            return b"".join(parts)
     except requests.Timeout:
         raise ArxivError("arXiv took too long to answer. Try again later.") from None
     except requests.RequestException:
@@ -100,7 +111,7 @@ def _get(url: str, params: dict | None = None) -> bytes | None:
 
 def metadata(paper_id: str) -> tuple[str, Reference]:
     """The paper's title, and its authors, first version's year and versioned id."""
-    body = _get(API, {"id_list": paper_id})
+    body = _get(API, API_SECONDS, {"id_list": paper_id})
     try:
         if body and b"<!DOCTYPE" in body:  # arXiv sends none: no entities to expand
             raise ET.ParseError
@@ -118,7 +129,7 @@ def metadata(paper_id: str) -> tuple[str, Reference]:
 
 def download(paper_id: str, title: str) -> bytes:
     """The paper's PDF; ``title`` names it in the errors."""
-    pdf = _get(PDF + paper_id)
+    pdf = _get(PDF + paper_id, PDF_SECONDS)
     if pdf is None:
         raise ArxivError(f"arXiv has no PDF for “{title}”.")
     if not pdf.startswith(b"%PDF-"):

@@ -70,6 +70,7 @@ from zotero_rag.models import (
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "ZoteroRAG", FakeRAG)
+    monkeypatch.setattr(server, "grobid_is_alive", lambda url: True)
     server.state.update(config=server.Config(output_base_dir=str(tmp_path)), rag=None)
     yield TestClient(server.app, raise_server_exceptions=False)
     FakeRAG.answers, FakeRAG.references, FakeRAG.outcomes = [], {}, {}
@@ -212,6 +213,15 @@ def test_a_service_going_down_stops_the_run(client):
     assert [item.title for item in server.state["rag"].items] == ["a"]
 
 
+def test_grobid_going_down_stops_the_run(client, monkeypatch):
+    """The pipeline reports it as the failure of one paper."""
+    FakeRAG.outcomes = {"b": UpsertResult(failed_pdfs=[{"title": "b", "error": "GROBID service not reachable"}])}
+    monkeypatch.setattr(server, "grobid_is_alive", lambda url: False)
+    assert upload(client, "a", "b", "c")[-1] == {
+        "type": "error", "message": "GROBID is not running: PDFs can be added once it is ready."}
+    assert [item.title for item in server.state["rag"].items] == ["a", "b"]
+
+
 def test_a_zotero_collection_is_indexed_by_its_name(client, monkeypatch):
     collections = {"NLP": [PDFIngestItem("a", None), PDFIngestItem("b", None)], "Empty": []}
     monkeypatch.setattr(server, "ZoteroDatabase", lambda folder: types.SimpleNamespace(
@@ -237,7 +247,6 @@ def arxiv(monkeypatch):
 
     monkeypatch.setattr(server.arxiv, "metadata", metadata)
     monkeypatch.setattr(server.arxiv, "download", download)
-    monkeypatch.setattr(server, "grobid_is_alive", lambda url: True)
     return calls
 
 

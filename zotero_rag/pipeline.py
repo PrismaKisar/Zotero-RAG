@@ -301,27 +301,22 @@ class ZoteroRAG:
                     logger.warning("Failed to remove cached PDF for duplicate title: %s", title)
             return f"Skipped (title already in use): {title[:80]}"
 
-        try:
-            if self.qdrant_manager.is_pdf_indexed(pdf_hash):
-                indexed_title = self.qdrant_manager.register_pdf_title(pdf_hash, title)
-                if item.reference:
-                    self.qdrant_manager.set_reference(
-                        pdf_hash, item.reference.over(self.qdrant_manager.reference(pdf_hash)))
-                result.already_indexed.append({
-                    "input_title": title,
-                    "indexed_title": indexed_title or title,
-                    "pdf_hash": pdf_hash,
-                })
-                if indexed_title and indexed_title != title:
-                    return (
-                        "Skipped (already indexed, using: "
-                        f"{indexed_title[:80]}): {title[:80]}"
-                    )
-                return f"Skipped (already indexed): {title[:80]}"
-        except Exception as e:  # noqa: BLE001 - index check failure: fall through to reindexing
-            logger.warning(
-                "Qdrant index check failed for '%s': %s", title, str(e),
-            )
+        if self.qdrant_manager.is_pdf_indexed(pdf_hash):
+            indexed_title = self.qdrant_manager.register_pdf_title(pdf_hash, title)
+            if item.reference:
+                self.qdrant_manager.set_reference(
+                    pdf_hash, item.reference.over(self.qdrant_manager.reference(pdf_hash)))
+            result.already_indexed.append({
+                "input_title": title,
+                "indexed_title": indexed_title or title,
+                "pdf_hash": pdf_hash,
+            })
+            if indexed_title and indexed_title != title:
+                return (
+                    "Skipped (already indexed, using: "
+                    f"{indexed_title[:80]}): {title[:80]}"
+                )
+            return f"Skipped (already indexed): {title[:80]}"
         return None
 
     def _extract_chunks(self, target_pdfs: list[CachedPDF], result: UpsertResult,
