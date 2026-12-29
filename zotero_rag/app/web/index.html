@@ -505,11 +505,11 @@ function toast(text, level = "info") {
   setTimeout(() => item.remove(), level === "error" ? 8000 : 4000);
 }
 
-function confirmAction(title, text, action) {
+function confirmAction(title, text, action, kind = "danger") {
   const dialog = $("#confirm");
   $("h3", dialog).textContent = title;
   $(".hint", dialog).textContent = text;
-  $("[value=ok]", dialog).textContent = action;
+  Object.assign($("[value=ok]", dialog), { textContent: action, className: `btn ${kind}` });
   dialog.returnValue = "";
   dialog.showModal();
   return new Promise((resolve) => dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true }));
@@ -732,7 +732,7 @@ function renderThread() {
   const empty = !current?.items.length;
   $(".chat").classList.toggle("empty", empty);
   thread.replaceChildren();
-  if (empty) thread.append(welcome());
+  if (empty) { thread.append(welcome()); offerZotero(); }
   else { $("#fine").textContent = DISCLAIMER; current.items.forEach(renderItem); }
   $("#chat-title").textContent = current?.title || "";
   renderHistory();
@@ -996,6 +996,7 @@ async function loadLibrary() {
   $("#library-count").textContent = plural(titles.length, "PDF");
   renderLibrary();
   refreshWelcome();
+  loadZotero();  // not awaited: the page does not wait for the count
 }
 
 /** Check GROBID until it answers: the launcher opens the page before it has started. */
@@ -1138,21 +1139,63 @@ $("#add-found").onclick = () => {
     leaveFound();
 };
 
-let collections = null;
-async function loadCollections() {
-  if (collections) return;
+let zotero = null;  // the papers in Zotero and how many are not indexed; null until read, or if it cannot be
+let look = null, looked = 0;  // the reading under way, and when the last began
+
+/** Count what Zotero has and the library has not. The previous numbers stay until the new ones are ready. */
+async function loadZotero() {
+  look?.abort();  // one at a time, and only the latest counts
+  const { signal } = look = new AbortController();
   const select = $("#collection"), hint = $("#zotero-hint");
+  looked = Date.now();
   try {
-    collections = await api("/api/zotero/collections");
-    select.replaceChildren(...collections.map((label) => new Option(label, label)));
-    select.disabled = $("#zotero-button").disabled = false;
+    zotero = await api("/api/zotero/collections", { signal });
     hint.hidden = true;
   } catch (error) {
-    select.replaceChildren(new Option("Zotero unavailable"));
+    if (signal.aborted) return;
+    zotero = null;
     hint.textContent = error.message;
     hint.hidden = false;
   }
+  const labels = zotero ? zotero.collections.map(({ label }) => label) : ["Zotero unavailable"];
+  if (labels.join("\n") !== [...select.options].map(({ value }) => value).join("\n")) {  // else the choice stays as it is
+    const kept = select.value;
+    select.replaceChildren(...labels.map((label) => new Option(label, label)));
+    if (labels.includes(kept)) select.value = kept;
+  }
+  select.disabled = !zotero;
+  renderCollection();
+  offerZotero();
 }
+
+function renderCollection() {
+  const button = $("#zotero-button"), { label, papers, missing } = zotero?.collections[$("#collection").selectedIndex] ?? {};
+  button.disabled = !missing;
+  button.textContent = missing ? `Index ${missing}` : missing === undefined ? "Index" : papers ? "Up to date" : "No PDFs here";
+  button.ariaLabel = missing ? `Index ${plural(missing, "paper")} from ${label}` : null;
+}
+$("#collection").onchange = renderCollection;
+
+/** On the empty chat, offer the papers added to Zotero since: only to who already has papers from it. */
+function offerZotero() {
+  $("#offer")?.remove();
+  const missing = zotero?.in_use && titles?.length && zotero.collections[0].missing;
+  if (!missing || !$(".chat").classList.contains("empty")) return;
+  $("#fine").append(el("span", { id: "offer" }, " · ",
+    el("button", { className: "link", textContent: `add ${missing} from Zotero`, onclick: () => indexZotero(zotero.collections[0]) })));
+}
+
+async function indexZotero({ label, missing }) {
+  if (missing > 50 && !busy && grobid !== false && !await confirmAction(`Index ${missing} papers from Zotero?`,
+    "This can take a long time, and Glisk cannot answer questions until it is done.", "Index", "primary")) return;
+  index([`Zotero · ${label}`], "/api/index/zotero", { label });
+}
+$("#zotero-button").onclick = () => indexZotero(zotero.collections[$("#collection").selectedIndex]);
+
+// People add a paper to Zotero, then come back.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !busy && Date.now() - looked > 60000) loadZotero();
+});
 
 const gigabytes = (bytes) => `${(bytes / 1e9).toFixed(1)} GB`;
 
@@ -1179,14 +1222,10 @@ $("#remove-models").onclick = async () => {
 
 function openLibrary() {
   $("#library").showModal();
-  loadCollections();
+  loadZotero();
   loadModels();
 }
 
-$("#zotero-button").onclick = () => {
-  const label = $("#collection").value;
-  index([`Zotero · ${label}`], "/api/index/zotero", { label });
-};
 document.querySelectorAll("[data-close]").forEach((button) => (button.onclick = () => button.closest("dialog").close()));
 $("#library").onclick = (event) => { if (event.target === event.currentTarget) event.currentTarget.close(); };
 

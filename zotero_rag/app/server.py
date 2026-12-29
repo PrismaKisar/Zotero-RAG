@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import queue
+import sqlite3
 import threading
 import uuid
 from contextlib import asynccontextmanager, nullcontext
@@ -34,7 +35,7 @@ from zotero_rag.app.chat_store import ChatStore
 from zotero_rag.ingest import arxiv
 from zotero_rag.ingest.pdf_processor import TEI_CACHE, cached_tei, grobid_is_alive
 from zotero_rag.ingest.pdf_utils import sanitize_filename
-from zotero_rag.ingest.zotero_db import ZoteroDatabase
+from zotero_rag.ingest.zotero_db import ZoteroDatabase, not_indexed
 from zotero_rag.models import (
     Answer,
     PDFIngestItem,
@@ -101,6 +102,7 @@ class Highlight(BaseModel):
 
 # ponytail: one user, one pipeline, one lock; the pipeline is not thread-safe.
 LOCK = threading.Lock()
+COUNTING = threading.Lock()  # one count of Zotero at a time: the next finds the files already hashed
 state = {"config": Config(), "rag": None}
 
 
@@ -138,15 +140,15 @@ def highlighted_path(answer: Answer) -> Path:
     return highlighted_dir() / f"{sanitize_filename(answer.title)}_{answer.pdf_hash[:8]}_highlighted.pdf"
 
 
-def collection_labels(collections: list[dict]) -> dict[str, str | None]:
-    """Label (the full path) -> the collection name Zotero is queried by."""
+def collection_labels(collections: list[dict]) -> dict[str, int | None]:
+    """Label (the full path) -> the collection's id in Zotero."""
     by_id = {c["id"]: c for c in collections}
 
     def path(c):
         parent = by_id.get(c["parent_id"])
         return f"{path(parent)} / {c['name']}" if parent else c["name"]
 
-    labels = {path(c): c["name"] for c in collections}
+    labels = {path(c): c["id"] for c in collections}
     return {WHOLE_LIBRARY: None, **dict(sorted(labels.items()))}
 
 
@@ -182,6 +184,10 @@ def scope_hashes(titles: list[str], indexed: list[dict]) -> list[str] | None:
     return [by_title[t] for t in titles]
 
 
+def not_added(title: str, reason: str) -> str:
+    return f"Not added: “{title}”: {reason.rstrip('.')}."
+
+
 def index_report(upserted: UpsertResult) -> list[dict]:
     """What indexing did, as ``{level, text}`` notices."""
     report = []
@@ -197,9 +203,9 @@ def index_report(upserted: UpsertResult) -> list[dict]:
     if upserted.duplicate_titles:
         report.append({"level": "warning",
                        "text": "Title already in use: " + ", ".join(upserted.duplicate_titles)})
-    report += [{"level": "warning", "text": f"Failed: {f['title']}: {f['error']}"}
+    report += [{"level": "warning", "text": not_added(f["title"], f["error"])}
                for f in upserted.failed_pdfs]
-    return report or [{"level": "info", "text": "No PDF to index."}]
+    return report or [{"level": "info", "text": "Nothing new to index."}]
 
 
 def stream(work, lock=LOCK) -> StreamingResponse:
@@ -361,25 +367,38 @@ def clear():
             else {"level": "error", "text": "Could not clear the library."}]
 
 
-def zotero_labels() -> dict:
+def zotero_papers() -> dict[str, list[PDFIngestItem]]:
+    """The PDFs in Zotero, by collection label."""
     try:
         database = ZoteroDatabase(ZOTERO_DIR)
     except (ValueError, FileNotFoundError):
         raise HTTPException(404, "Zotero was not found on this computer.") from None
-    return collection_labels(database.list_collections())
+    try:
+        collections, papers = database.read()
+    except (sqlite3.Error, OSError, ValueError):
+        logging.getLogger(__name__).exception("Reading Zotero failed")
+        raise HTTPException(503, "Could not read Zotero. Close and reopen Library to try again.") from None
+    return {label: papers[collection] for label, collection in collection_labels(collections).items()}
 
 
 @app.get("/api/zotero/collections")
-def zotero_collections() -> list[str]:
-    return list(zotero_labels())
+def zotero_collections() -> dict:
+    """How many PDFs each collection has and how many are not indexed, and whether any indexed one is from Zotero."""
+    papers = zotero_papers()
+    with LOCK:  # not while the files are read
+        indexed = rag().get_indexed_pdfs()
+    with COUNTING:
+        collections = [{"label": label, "papers": len(items), "missing": len(not_indexed(items, indexed))}
+                       for label, items in papers.items()]
+    return {"in_use": any(listed["zotero_key"] for listed in indexed), "collections": collections}
 
 
 @app.post("/api/index/zotero")
 def index_zotero(body: Collection):
-    labels = zotero_labels()
-    if body.label not in labels:
-        raise HTTPException(404, f"No Zotero collection {body.label!r}")
-    return index(lambda: ZoteroDatabase(ZOTERO_DIR).get_items(labels[body.label]))
+    papers = zotero_papers()
+    if body.label not in papers:
+        raise HTTPException(404, "That collection is no longer in Zotero.")
+    return index(lambda: not_indexed(papers[body.label], rag().get_indexed_pdfs()))
 
 
 @app.post("/api/index/upload")
@@ -451,13 +470,13 @@ def index_arxiv(body: ArxivPapers):
             try:
                 source = UploadSource(io.BytesIO(arxiv.download(paper.reference.arxiv_id)))
             except arxiv.ArxivError as e:
-                failed.append(f"Not added: “{paper.title}”: {e}")
+                failed.append(not_added(paper.title, str(e)))
                 down = isinstance(e, arxiv.ArxivDown)
                 continue
             with LOCK:
                 index_item(PDFIngestItem(paper.title, source, paper.reference), paper_progress, total)
 
-        failed += [f"Not added: “{f['title']}”: {f['error']}." for f in total.failed_pdfs]
+        failed += [not_added(f["title"], f["error"]) for f in total.failed_pdfs]
         if untried:
             failed.append(f"Not tried: {', '.join(untried)}.")
         if failed and len(ids) == 1:
@@ -556,6 +575,12 @@ def save_chat(chat_id: str, chat: Chat):
 @app.delete("/api/chats/{chat_id}")
 def delete_chat(chat_id: str):
     store().delete_chat(chat_id)
+
+
+@app.get("/")
+def page() -> FileResponse:
+    # no-cache: after an upgrade the browser would go on showing the old page.
+    return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

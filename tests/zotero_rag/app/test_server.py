@@ -2,7 +2,10 @@
 
 import json
 import re
+import sqlite3
+import time
 import types
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from typing import ClassVar
@@ -22,10 +25,12 @@ class FakeRAG:
     def __init__(self, **config):
         self.titles = ["Paper"]
         self.arxiv_ids = {}  # title -> arXiv id
+        self.zotero_keys = {}  # title -> Zotero key
         self.items = []  # what was given to index
 
     def get_indexed_pdfs(self):
-        return [{"title": t, "pdf_hash": t, "arxiv_id": self.arxiv_ids.get(t)} for t in self.titles]
+        return [{"title": t, "pdf_hash": t, "arxiv_id": self.arxiv_ids.get(t),
+                 "zotero_key": self.zotero_keys.get(t)} for t in self.titles]
 
     def reference(self, pdf_hash):
         return FakeRAG.references.get(pdf_hash, Reference([], None))
@@ -58,10 +63,12 @@ class FakeRAG:
 
 
 from zotero_rag.app import server
+from zotero_rag.ingest import zotero_db
 from zotero_rag.ingest.arxiv import ArxivDown, ArxivError, Paper
 from zotero_rag.models import (
     Answer,
     IngestResult,
+    PathSource,
     PDFIngestItem,
     Reference,
     UpsertResult,
@@ -93,16 +100,18 @@ def pdf(tmp_path):
 
 
 def test_the_page_and_its_icons_are_served(client):
-    assert "<title>Glisk</title>" in client.get("/").text
+    page = client.get("/")
+    assert "<title>Glisk</title>" in page.text
+    assert page.headers["cache-control"] == "no-cache"  # an upgrade shows at once
     for path in ("/favicon.ico", "/brand/logo.svg", "/brand/apple-touch-icon.png"):
         assert client.get(path).status_code == 200, path
 
 
-def test_collection_labels_spell_the_full_path_and_query_by_name():
+def test_collection_labels_spell_the_full_path():
     labels = server.collection_labels([{"id": 1, "name": "ML", "parent_id": None},
                                        {"id": 2, "name": "NLP", "parent_id": 1},
                                        {"id": 3, "name": "QA", "parent_id": 2}])
-    assert labels == {"Whole library": None, "ML": "ML", "ML / NLP": "NLP", "ML / NLP / QA": "QA"}
+    assert labels == {"Whole library": None, "ML": 1, "ML / NLP": 2, "ML / NLP / QA": 3}
 
 
 def test_models_are_listed_and_removed_without_the_pipeline(client, monkeypatch):
@@ -205,7 +214,7 @@ def test_one_paper_failing_leaves_the_others_indexed(client):
     assert [(r["level"], r["text"]) for r in stream[-1]["result"]] == [
         ("success", "Indexed 2 PDF(s), 14 chunks."),
         ("warning", "Title already in use: c"),
-        ("warning", "Failed: b: out of memory")]
+        ("warning", "Not added: “b”: out of memory.")]
 
 
 def test_a_service_going_down_stops_the_run(client):
@@ -223,14 +232,86 @@ def test_grobid_going_down_stops_the_run(client, monkeypatch):
     assert [item.title for item in server.state["rag"].items] == ["a", "b"]
 
 
-def test_a_zotero_collection_is_indexed_by_its_name(client, monkeypatch):
-    collections = {"NLP": [PDFIngestItem("a", None), PDFIngestItem("b", None)], "Empty": []}
-    monkeypatch.setattr(server, "ZoteroDatabase", lambda folder: types.SimpleNamespace(
-        list_collections=lambda: [{"id": i, "name": name, "parent_id": None} for i, name in enumerate(collections)],
-        get_items=collections.get))
-    index = lambda label: events(client.post("/api/index/zotero", json={"label": label}))[-1]["result"]
-    assert index("NLP") == [{"level": "success", "text": "Indexed 2 PDF(s), 14 chunks."}]
-    assert index("Empty") == [{"level": "info", "text": "No PDF to index."}]
+@pytest.fixture
+def zotero(monkeypatch, tmp_path):
+    """A Zotero library with a collection "NLP" of three papers, one more outside it and an empty collection."""
+    papers = []
+    for title in ("a", "b", "c", "d"):
+        (tmp_path / title).write_text(title)
+        papers.append(PDFIngestItem(title, PathSource(str(tmp_path / title))))
+    fake = types.SimpleNamespace(collections=[{"id": 1, "name": "NLP", "parent_id": None},
+                                              {"id": 2, "name": "Empty", "parent_id": None}],
+                                 papers={None: papers, 1: papers[:3], 2: []}, folder=tmp_path)
+    fake.read = lambda: (fake.collections, fake.papers)
+    monkeypatch.setattr(server, "ZoteroDatabase", lambda folder: fake)
+    return fake
+
+
+def in_zotero(client):
+    answer = client.get("/api/zotero/collections").json()
+    return answer["in_use"], [(c["label"], c["papers"], c["missing"]) for c in answer["collections"]]
+
+
+def test_the_papers_missing_from_the_library_are_counted_by_collection(client, zotero):
+    rag = server.rag()
+    rag.titles = ["a"]
+    assert in_zotero(client) == (False, [("Whole library", 4, 3), ("Empty", 0, 0), ("NLP", 3, 2)])
+    rag.titles, rag.zotero_keys = ["a", "b", "c", "d"], {"a": "KEY"}
+    assert in_zotero(client) == (True, [("Whole library", 4, 0), ("Empty", 0, 0), ("NLP", 3, 0)])
+
+
+def test_only_the_papers_missing_from_a_zotero_collection_are_indexed(client, zotero):
+    """As many as were counted: those that fail are named."""
+    server.rag().titles = ["a"]
+    FakeRAG.outcomes = {"c": UpsertResult(failed_pdfs=[{"title": "c", "error": "its text could not be read"}])}
+    index = lambda label: events(client.post("/api/index/zotero", json={"label": label}))
+    stream = index("NLP")
+    assert [e["message"] for e in stream[:-1]] == ["Paper 1 of 2: b", "Paper 2 of 2: c"]
+    assert texts(stream) == [("success", "Indexed 1 PDF(s), 7 chunks."),
+                             ("warning", "Not added: “c”: its text could not be read.")]
+    server.rag().titles = ["a", "b", "c"]  # by other means, since the page counted
+    assert texts(index("NLP")) == [("info", "Nothing new to index.")]
+
+
+def test_a_collection_deleted_from_zotero_is_not_indexed(client, zotero):
+    answer = client.post("/api/index/zotero", json={"label": "Gone"})
+    assert (answer.status_code, answer.json()["detail"]) == (404, "That collection is no longer in Zotero.")
+
+
+def test_zotero_is_counted_with_the_pipeline_free(client, zotero, monkeypatch):
+    """Reading many files takes seconds: questions are answered meanwhile."""
+    count = server.not_indexed
+
+    def counted(items, indexed):
+        assert not server.LOCK.locked()
+        return count(items, indexed)
+    monkeypatch.setattr(server, "not_indexed", counted)
+    assert in_zotero(client)[1][0] == ("Whole library", 4, 4)
+
+
+def test_two_counts_at_once_read_each_file_once(client, zotero, monkeypatch):
+    server.rag()
+    read = []
+
+    def slow_hash(path):
+        read.append(path)
+        time.sleep(0.02)
+        return path
+    monkeypatch.setattr(zotero_db, "compute_file_hash", slow_hash)
+    with ThreadPoolExecutor() as pool:
+        first, second = pool.map(lambda _: server.zotero_collections(), range(2))
+    assert first == second
+    assert sorted(read) == [item.source.path for item in zotero.papers[None]]
+
+
+@pytest.mark.parametrize("error", [sqlite3.DatabaseError("malformed"), PermissionError(), FileNotFoundError()])
+def test_a_zotero_that_cannot_be_read_is_not_taken_for_one_with_nothing_new(client, zotero, error):
+    def unreadable():
+        raise error
+    zotero.read = unreadable
+    for answer in (client.get("/api/zotero/collections"), client.post("/api/index/zotero", json={"label": "NLP"})):
+        assert answer.status_code == 503
+        assert answer.json()["detail"].startswith("Could not read Zotero.")
 
 
 PAPERS = {"2005.11401v4": ("RAG", "Lewis", "2020"), "2105.03011v1": ("Qasper", "Dasigi", "2021"),

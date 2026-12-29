@@ -1,11 +1,17 @@
 """Unit tests for zotero_rag/ingest/zotero_db.py."""
 
+import hashlib
 import sqlite3
+import subprocess
+import sys
+import tempfile
+from contextlib import closing
 
 import pytest
 
-from zotero_rag.ingest.zotero_db import ZoteroDatabase
-from zotero_rag.models import Reference
+from zotero_rag.ingest import zotero_db
+from zotero_rag.ingest.zotero_db import ZoteroDatabase, not_indexed
+from zotero_rag.models import PathSource, PDFIngestItem, Reference
 
 
 def test_find_zotero_dir_uses_valid_custom_dir(tmp_path):
@@ -35,6 +41,7 @@ def _build_zotero_db(db_path, pdf_path):
         CREATE TABLE itemData (itemID INTEGER, fieldID INTEGER, valueID INTEGER);
         CREATE TABLE itemDataValues (valueID INTEGER PRIMARY KEY, value TEXT);
         CREATE TABLE fields (fieldID INTEGER PRIMARY KEY, fieldName TEXT);
+        CREATE TABLE deletedItems (itemID INTEGER PRIMARY KEY, dateDeleted TEXT);
         CREATE TABLE collectionItems (collectionID INTEGER, itemID INTEGER);
         CREATE TABLE creators (creatorID INTEGER PRIMARY KEY, firstName TEXT, lastName TEXT, fieldMode INTEGER);
         CREATE TABLE creatorTypes (creatorTypeID INTEGER PRIMARY KEY, creatorType TEXT);
@@ -75,10 +82,164 @@ def zotero_dir(tmp_path):
     return tmp_path
 
 
-def test_list_collections(zotero_dir):
-    db = ZoteroDatabase(str(zotero_dir))
-    collections = db.list_collections()
-    assert collections == [{"id": 1, "name": "My Collection", "parent_id": None}]
+def change(folder, *statements):
+    with closing(sqlite3.connect(folder / "zotero.sqlite")) as conn:
+        for statement in statements:
+            conn.execute(statement)
+        conn.commit()
+
+
+def titles(items):
+    return [item.title for item in items]
+
+
+def test_the_collections_are_read_with_their_papers(zotero_dir):
+    change(zotero_dir, "INSERT INTO collections VALUES (2, 'Empty', 1)")
+    collections, papers = ZoteroDatabase(str(zotero_dir)).read()
+    assert collections == [{"id": 2, "name": "Empty", "parent_id": 1}, {"id": 1, "name": "My Collection", "parent_id": None}]
+    assert {key: titles(items) for key, items in papers.items()} == {
+        None: ["My Paper Title"], 1: ["My Paper Title"], 2: []}
+
+
+@pytest.fixture
+def copies(tmp_path_factory, monkeypatch):
+    """Where the copies of the database go."""
+    folder = tmp_path_factory.mktemp("copies")
+    monkeypatch.setattr(tempfile, "tempdir", str(folder))
+    return folder
+
+
+def contents(folder):
+    return {path.name: (path.stat().st_size, path.stat().st_mtime_ns, hashlib.sha256(path.read_bytes()).hexdigest())
+            for path in folder.iterdir()}
+
+
+# Zotero up to 9 keeps a rollback journal, from 10 a write-ahead log; both lock the database for as long as they run.
+ZOTERO = """
+import sqlite3, sys
+zotero = sqlite3.connect(sys.argv[1], isolation_level=None)
+zotero.execute("PRAGMA locking_mode = EXCLUSIVE")
+zotero.execute(f"PRAGMA journal_mode = {sys.argv[2]}")
+zotero.execute("UPDATE itemDataValues SET value = 'Changed just now' WHERE valueID = 1")
+print("ready", flush=True)
+sys.stdin.read()
+"""
+
+
+@pytest.mark.parametrize("journal", ["WAL", "DELETE"])
+def test_an_open_zotero_is_read_with_its_latest_change_and_left_as_it_was(zotero_dir, copies, journal):
+    with subprocess.Popen([sys.executable, "-c", ZOTERO, zotero_dir / "zotero.sqlite", journal],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as zotero:
+        zotero.stdout.readline()
+        with (closing(sqlite3.connect(zotero_dir / "zotero.sqlite", timeout=0)) as conn,
+              pytest.raises(sqlite3.OperationalError, match="locked")):
+            conn.execute("SELECT * FROM items").fetchall()
+        before = contents(zotero_dir)
+        assert ("zotero.sqlite-wal" in before) == (journal == "WAL")
+        assert titles(ZoteroDatabase(str(zotero_dir)).get_items()) == ["Changed just now"]
+        assert contents(zotero_dir) == before
+        assert list(copies.iterdir()) == []
+        zotero.stdin.close()
+
+
+def test_a_closed_zotero_in_a_read_only_folder_is_read_and_left_as_it_was(zotero_dir, copies):
+    change(zotero_dir, "PRAGMA journal_mode = WAL")
+    before = contents(zotero_dir)
+    (zotero_dir / "zotero.sqlite").chmod(0o444)
+    zotero_dir.chmod(0o555)
+    try:
+        assert titles(ZoteroDatabase(str(zotero_dir)).get_items()) == ["My Paper Title"]
+    finally:
+        zotero_dir.chmod(0o755)
+    assert contents(zotero_dir) == before
+
+
+@pytest.mark.parametrize("times, outcome", [(1, "read"), (100, "busy")])
+def test_a_copy_taken_while_zotero_writes_is_taken_again(zotero_dir, copies, monkeypatch, times, outcome):
+    copyfile, taken = zotero_db.shutil.copyfile, []
+
+    def meanwhile(source, copy):
+        copyfile(source, copy)
+        taken.append(source)
+        if len(taken) <= times:
+            change(zotero_dir, f"UPDATE itemDataValues SET value = 'Change {len(taken)}' WHERE valueID = 1")
+    monkeypatch.setattr(zotero_db.shutil, "copyfile", meanwhile)
+    monkeypatch.setattr(zotero_db.time, "sleep", lambda seconds: None)
+    database = ZoteroDatabase(str(zotero_dir))
+    if outcome == "read":
+        assert titles(database.get_items()) == ["Change 1"]
+    else:
+        with pytest.raises(sqlite3.OperationalError, match="busy"):
+            database.get_items()
+        assert len(taken) == zotero_db.SNAPSHOT_TRIES
+    assert list(copies.iterdir()) == []
+
+
+def test_a_damaged_or_forbidden_database_is_an_error_and_leaves_no_copy(zotero_dir, copies):
+    database = zotero_dir / "zotero.sqlite"
+    database.chmod(0)
+    with pytest.raises(PermissionError):
+        ZoteroDatabase(str(zotero_dir)).read()
+    database.chmod(0o644)
+    database.write_bytes(b"not a database" * 100)
+    with pytest.raises(sqlite3.DatabaseError):
+        ZoteroDatabase(str(zotero_dir)).read()
+    assert list(copies.iterdir()) == []
+
+
+@pytest.mark.parametrize("trashed", [10, 11])  # the paper, or its PDF alone
+def test_papers_in_the_trash_are_left_out(zotero_dir, trashed):
+    change(zotero_dir, f"INSERT INTO deletedItems VALUES ({trashed}, '2026-01-01')")
+    assert ZoteroDatabase(str(zotero_dir)).read()[1] == {None: [], 1: []}
+
+
+def test_papers_whose_file_is_not_on_this_computer_are_left_out(zotero_dir):
+    (zotero_dir / "paper.pdf").unlink()
+    assert ZoteroDatabase(str(zotero_dir)).get_items() == []
+
+
+def test_a_pdf_with_no_title_is_named_after_its_file(zotero_dir):
+    change(zotero_dir, "DELETE FROM itemData WHERE fieldID = 1")
+    assert titles(ZoteroDatabase(str(zotero_dir)).get_items()) == ["paper"]
+
+
+@pytest.fixture
+def paper(tmp_path):
+    def make(title, content):
+        path = tmp_path / f"{title} {content}.pdf"
+        path.write_text(content)
+        return PDFIngestItem(title, PathSource(str(path)))
+    return make
+
+
+def test_a_paper_is_new_only_if_neither_its_title_nor_its_file_is_indexed(paper):
+    indexed = [{"title": "Known", "pdf_hash": hashlib.sha256(b"known").hexdigest()}]
+    items = [paper("Known", "other bytes"), paper("Other title", "known"), paper("New", "new")]
+    assert titles(not_indexed(items, indexed)) == ["New"]
+
+
+def test_two_pdfs_of_one_paper_and_two_copies_of_one_pdf_are_offered_once(paper):
+    items = [paper("Paper", "article"), paper("Paper", "supplement"), paper("Copy", "article"), paper("New", "new")]
+    assert titles(not_indexed(items, [])) == ["Paper", "New"]
+
+
+def test_a_file_that_cannot_be_read_is_offered_so_that_indexing_names_it(paper):
+    items = [paper("A", "a"), paper("B", "b")]
+    for item in items:
+        zotero_db.Path(item.source.path).unlink()
+    assert not_indexed(items, []) == items
+
+
+def test_a_file_is_read_again_only_if_it_changes(paper, monkeypatch):
+    read = []
+    hash_file = zotero_db.compute_file_hash
+    monkeypatch.setattr(zotero_db, "compute_file_hash", lambda path: read.append(path) or hash_file(path))
+    item = paper("New", "new")
+    not_indexed([item], [])
+    not_indexed([item], [])
+    assert len(read) == 1
+    zotero_db.Path(item.source.path).write_text("changed")
+    assert not_indexed([item], [{"title": "x", "pdf_hash": hashlib.sha256(b"changed").hexdigest()}]) == []
 
 
 def test_get_items_from_library(zotero_dir):

@@ -299,13 +299,15 @@ def test_a_papers_reference_is_kept_in_the_registry(open_manager):
     assert manager.reference("unknown") is None
 
 
-def test_the_list_of_papers_names_those_from_arxiv(open_manager):
+def test_the_list_of_papers_names_those_from_arxiv_and_zotero(open_manager):
     manager = open_manager()
     manager.register_pdf_title("a", "From arXiv")
     manager.set_reference("a", Reference(["Lewis"], "2020", arxiv_id="2005.11401v4"))
     manager.register_pdf_title("b", "No reference")
-    assert {p["title"]: p["arxiv_id"] for p in manager.list_indexed_pdfs()} == {
-        "From arXiv": "2005.11401v4", "No reference": None}
+    manager.register_pdf_title("c", "From Zotero")
+    manager.set_reference("c", Reference(["Lo"], "2021", zotero_key="KEY"))
+    assert {p["title"]: (p["arxiv_id"], p["zotero_key"]) for p in manager.list_indexed_pdfs()} == {
+        "From arXiv": ("2005.11401v4", None), "No reference": (None, None), "From Zotero": (None, "KEY")}
 
 
 def test_a_registered_title_wins_and_a_taken_one_is_refused(open_manager):

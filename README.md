@@ -1,6 +1,6 @@
 # Zotero RAG Navigator
 
-A question-answering system for your uploaded PDFs or Zotero library featuring a multi-stage RAG pipeline with GROBID parsing, Qdrant hybrid search, reranking, and extractive QA. Generate precise answers from your research papers with automatic highlighting.
+A question-answering system for your uploaded PDFs, Zotero library or arXiv papers featuring a multi-stage RAG pipeline with GROBID parsing, Qdrant hybrid search, reranking, and extractive QA. Generate precise answers from your research papers with automatic highlighting.
 
 ## Features
 
@@ -20,7 +20,7 @@ You need:
 
 - macOS 15 or later, or Linux with `fontconfig` (most desktops have it); on Windows, use [Docker](#with-docker)
 - About 6 GB of free disk
-- Your papers: a Zotero library with local PDFs, or PDF files
+- Your papers: a Zotero library with local PDFs, PDF files or arXiv links
 
 **1. Install git and [uv](https://docs.astral.sh/uv/)**, which brings the right Python. Skip what you already have.
 
@@ -89,7 +89,7 @@ docker compose up
 ```
 
 Then open `http://localhost:8501`. To index a Zotero library, first
-uncomment the two Zotero lines in `docker-compose.yml`; uploading PDFs needs no change.
+uncomment the two Zotero lines in `docker-compose.yml`; PDFs and arXiv need no change.
 
 ## Project Structure
 
@@ -102,7 +102,7 @@ uncomment the two Zotero lines in `docker-compose.yml`; uploading PDFs needs no 
 │   ├── device.py               # Compute-device selection
 │   ├── ingest/                 # From Zotero, arXiv or a folder to parsed chunks
 │   │   ├── arxiv.py            # Search on arXiv; a paper's metadata and PDF from its id
-│   │   ├── zotero_db.py        # Zotero SQLite database interface
+│   │   ├── zotero_db.py        # A Zotero library's papers, read from a copy of its database
 │   │   ├── pdf_cache_manager.py # Local PDF cache management
 │   │   ├── pdf_processor.py    # GROBID client and TEI parsing
 │   │   └── pdf_utils.py        # PDF utilities
@@ -175,7 +175,8 @@ moves it elsewhere (the Docker image sets it to a mounted volume).
 
 ### Library
 
-- With no PDFs yet, the page offers **Connect Zotero** and **Upload PDFs** once GROBID is ready
+- With no PDFs yet, the page offers **Connect Zotero**, **Upload PDFs** and **Search arXiv**;
+  adding papers needs GROBID, which takes a minute to start
 - **Upload**: drop PDFs anywhere on the page, or use the clip next to the question box
 - **arXiv**: paste the link or id of one paper in the question box and press Enter: Glisk
   downloads its PDF and takes title, authors and year from arXiv. A question that mentions
@@ -183,7 +184,11 @@ moves it elsewhere (the Docker image sets it to a mounted volume).
 - **Search arXiv**: type a topic in Library's field and press the button beside it, tick the
   papers you want and add them. Topics and paper ids are sent to arXiv only when you search
   or add. arXiv does not endorse Glisk
-- **Zotero**: open Library in the sidebar, pick a collection (or the whole library) and index it
+- **Zotero**: open Library and pick a collection, or the whole library: the button says how many
+  papers are not indexed yet, and indexes those alone. Zotero can stay open, and Glisk never
+  changes it: it reads a temporary copy of its database. Papers in the trash or without a local PDF
+  are left out. Once some papers come from Zotero, the empty page also offers the ones added since;
+  one removed from Glisk but kept in Zotero is offered again
 - **Models on this computer**, at the bottom of Library, shows the disk they take and removes them
 - Library also filters the indexed PDFs, removes the selected ones, or clears the index
 - **Ask selected** limits the next questions to the PDFs ticked in Library, which is
@@ -211,7 +216,7 @@ moves it elsewhere (the Docker image sets it to a mounted volume).
 ### Data Flow
 
 ```
-PDF Selection (PDF upload OR Zotero Library)
+PDF Selection (PDF upload, Zotero library or arXiv)
     ↓
 GROBID Processing (sentence segmentation + coordinates)
     ↓
