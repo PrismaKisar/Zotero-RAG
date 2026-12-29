@@ -90,6 +90,16 @@ def test_get_items_from_library(zotero_dir):
     assert items[0].reference == Reference(["Lewis", "Perez"], "2020", zotero_key="ATTACHKEY")
 
 
+@pytest.mark.parametrize("date", ["0000-00-00 in press", "0000-05-00 May"])
+def test_a_year_zotero_does_not_know_is_none(zotero_dir, date):
+    conn = sqlite3.connect(zotero_dir / "zotero.sqlite")
+    conn.execute("UPDATE itemDataValues SET value = ? WHERE valueID = 2", (date,))
+    conn.commit()
+    conn.close()
+    [item] = ZoteroDatabase(str(zotero_dir)).get_items()
+    assert item.reference.year is None
+
+
 def test_a_group_library_item_links_into_its_group(zotero_dir):
     conn = sqlite3.connect(zotero_dir / "zotero.sqlite")
     conn.execute("UPDATE items SET libraryID = 2")

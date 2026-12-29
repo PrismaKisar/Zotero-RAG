@@ -26,7 +26,7 @@ def _reference(cursor: sqlite3.Cursor, item_id: int, attachment_key: str,
                library_id: int) -> Reference:
     """The item's authors and year as Zotero holds them, curated by the user.
 
-    Zotero stores a date as "2020-05-00 May 2020": the year leads, when known. An
+    Zotero stores a date as "2020-05-00 May 2020": the year leads, "0000" if unknown. An
     attachment in a group library is linked through its group, not "library".
     """
     cursor.execute("SELECT groupID FROM groups WHERE libraryID = ?", (library_id,))
@@ -39,7 +39,7 @@ def _reference(cursor: sqlite3.Cursor, item_id: int, attachment_key: str,
         (item_id,))
     authors = [name for (name,) in cursor.fetchall() if name]
     date = _field(cursor, item_id, "date") or ""
-    year = date[:4] if date[:4].isdigit() else None
+    year = date[:4] if date[:4].isdigit() and date[:4] != "0000" else None
     return Reference(authors, year, zotero_key=attachment_key,
                      zotero_library=f"groups/{group[0]}" if group else "library")
 

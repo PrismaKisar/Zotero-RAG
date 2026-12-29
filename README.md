@@ -193,11 +193,14 @@ moves it elsewhere (the Docker image sets it to a mounted volume).
 2. Every answer cites its paper, page and section, and the link opens the PDF at
    that page; "Passage" shows that piece of the page, formulas included, with the
    answer marked, its extracted text and the retrieval, rerank and QA scores
-3. Select answers, pick a colour and click "Highlight in PDF": the annotated PDFs
+3. "Copy" under an answer copies it with its citation: authors, year and page for papers
+   from arXiv or Zotero, title and page for the others, whose authors and year are only
+   read off the PDF. The page is the PDF's, not the journal's printed number
+4. Select answers, pick a colour and click "Highlight in PDF": the annotated PDFs
    appear in the chat for download, and the answers' links open them. Highlights
    accumulate in the same file across questions, so different colours can mark
    different aspects of a paper
-4. Chats are listed in the sidebar and saved in `zotero_rag.db`, with the answers
+5. Chats are listed in the sidebar and saved in `zotero_rag.db`, with the answers
    they highlight from, so they survive a restart
 
 ## Architecture

@@ -214,9 +214,14 @@ class Reference:
     zotero_library: str = "library"  # or "groups/<id>" for a group library
     arxiv_id: str | None = None  # with its version, e.g. "1706.03762v7"
 
+    @property
+    def curated(self) -> bool:
+        """Whether authors and year come from arXiv or Zotero, not from GROBID's reading of the PDF."""
+        return bool(self.arxiv_id or self.zotero_key)
+
     def over(self, old: "Reference | None") -> "Reference":
-        """This reference, its gaps filled from the one it replaces."""
-        if old is None:
+        """This reference, its gaps filled from the one it replaces if that is curated too."""
+        if old is None or not old.curated:
             return self
         zotero = self if self.zotero_key else old
         return Reference(self.authors or old.authors, self.year or old.year,

@@ -118,7 +118,7 @@ button { cursor: pointer; }
 .welcome h1 { margin: 0; font-size: 30px; line-height: 1.25; font-weight: 450; letter-spacing: -.02em; }
 .welcome .notes { margin-top: 14px; color: var(--muted); }
 .steps { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
-.fine button.link { border: 0; background: none; padding: 0; font: inherit; text-decoration: underline; text-underline-offset: 3px; color: var(--text); }
+.link { border: 0; background: none; padding: 0; font: inherit; text-decoration: underline; text-underline-offset: 3px; color: var(--text); }
 
 /* Messages */
 .msg { display: flex; gap: 14px; animation: rise .25s ease both; }
@@ -157,7 +157,9 @@ button { cursor: pointer; }
 .source b { color: var(--text); font-weight: 500; }
 a.source:hover span { text-decoration: underline; text-underline-offset: 3px; }
 .source svg { width: 13px; height: 13px; }
-.zotero { margin-left: 10px; font-size: 13px; color: var(--accent); text-underline-offset: 3px; }
+.zotero, .copy { font-size: 13px; color: var(--accent); text-underline-offset: 3px; }
+.source, .zotero { margin-right: 10px; }
+.copy { min-width: 44px; text-align: left; }
 details { margin-top: 6px; }
 summary { cursor: pointer; font-size: 13px; color: var(--muted); list-style: none; display: inline-flex; align-items: center; gap: 2px; user-select: none; }
 summary::-webkit-details-marker { display: none; }
@@ -393,7 +395,7 @@ dialog .toasts { position: absolute; width: calc(100% - 32px); }
   <article class="answer">
     <input type="checkbox" class="check" aria-label="Select for highlighting">
     <p class="text"></p>
-    <a class="source" target="_blank" rel="noopener"><span></span><svg><use href="#i-open"/></svg></a><a class="zotero" hidden>Open in Zotero</a>
+    <a class="source" target="_blank" rel="noopener"><span></span><svg><use href="#i-open"/></svg></a><a class="zotero" hidden>Open in Zotero</a><button class="link copy" title="Copy with citation">Copy</button>
     <details><summary><svg><use href="#i-chevron"/></svg>Passage</summary>
       <a class="page loading" target="_blank" rel="noopener" hidden><img></a>
       <p class="hint" role="status"></p><blockquote></blockquote>
@@ -594,6 +596,31 @@ function showsPage(card, answer, url) {
   $("details", card).addEventListener("toggle", () => (img.srcset = `${url} 2x`), { once: true });
 }
 
+/** The answer as quoted in a text. Authors and year only from arXiv or Zotero: read off a PDF, they are often wrong.
+    An answer saved before `curated` was is from Zotero if it links there. */
+function quotation({ text, title, page, cite, curated, zotero }) {
+  const known = (curated || zotero) && cite || "";
+  const source = /\D/.test(known) ? known : [title, known].filter(Boolean).join(", ");  // a year alone needs the title
+  return `“${text}” (${source}, p. ${page})`.replace(/\s+/g, " ");
+}
+
+function copies(button, answer) {
+  let reset;
+  button.ariaLabel = `Copy answer ${answer.id + 1} with citation`;
+  button.onclick = async () => {
+    clearTimeout(reset);
+    button.textContent = "Copy";
+    try {
+      await navigator.clipboard.writeText(quotation(answer));
+    } catch {
+      return toast("Could not copy: the browser blocked the clipboard. Select the text instead.", "error");
+    }
+    button.textContent = "Copied";
+    announce("Copied");
+    reset = setTimeout(() => (button.textContent = "Copy"), 2000);
+  };
+}
+
 function answerCard(item, answer, onPick) {
   const card = $("#t-answer").content.firstElementChild.cloneNode(true);
   $(".text", card).textContent = answer.text;
@@ -601,6 +628,7 @@ function answerCard(item, answer, onPick) {
   $("span", source).append(el("b", { textContent: answer.title }),
     `${answer.cite ? ` · ${answer.cite}` : ""} · p. ${answer.page} · ${answer.section}`);
   if (answer.zotero) Object.assign($(".zotero", card), { href: answer.zotero, hidden: false });
+  copies($(".copy", card), answer);
   if (answer.has_pdf) source.href = `/api/answers/${item.run}/${answer.id}/${encodeURIComponent(answer.title)}#page=${answer.page}`;
   else { source.removeAttribute("href"); $("svg", source).remove(); }
   const { context, start, end } = answer;

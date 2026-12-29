@@ -154,7 +154,7 @@ def answer_json(index: int, answer, reference: Reference) -> dict:
         "id": index, "text": answer.text, "context": answer.context,
         "start": answer.start_char, "end": answer.end_char,
         "title": answer.title, "page": page,
-        "cite": reference.cite(),
+        "cite": reference.cite(), "curated": reference.curated,
         "zotero": reference.zotero_link(page),
         "section": answer.section or "body", "has_pdf": bool(answer.pdf_path),
         "scores": {"retrieval": answer.retrieval_score,

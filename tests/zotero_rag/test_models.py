@@ -177,6 +177,7 @@ def test_a_reference_fills_its_gaps_from_the_one_it_replaces():
     arxiv = Reference(["Lewis"], "2020", arxiv_id="2005.11401v4")
     zotero = Reference([], "2021", zotero_key="K", zotero_library="groups/7")
     assert arxiv.over(None) == arxiv
+    assert zotero.over(Reference(["FromPdf"], "2023")) == zotero  # a guess does not become curated
     assert zotero.over(arxiv) == Reference(["Lewis"], "2021", "K", "groups/7", "2005.11401v4")
     assert arxiv.over(zotero) == Reference(["Lewis"], "2020", "K", "groups/7", "2005.11401v4")
 

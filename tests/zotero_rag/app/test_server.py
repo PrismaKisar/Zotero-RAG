@@ -403,15 +403,18 @@ def test_the_data_lives_in_the_users_data_folder_unless_told_otherwise(monkeypat
 def test_answers_cite_their_paper_and_open_it_in_zotero(client, tmp_path):
     FakeRAG.answers = [Answer(text="a", context="a", page_number=2, title="Zotero paper", pdf_hash="z"),
                        Answer(text="b", context="b", page_number=0, title="Uploaded", pdf_hash="u"),
-                       Answer(text="c", context="c", page_number=0, title="Old", pdf_hash="old")]
+                       Answer(text="c", context="c", page_number=0, title="Old", pdf_hash="old"),
+                       Answer(text="d", context="d", page_number=0, title="arXiv paper", pdf_hash="x")]
     FakeRAG.references = {"z": Reference(["Dasigi", "Lo", "Beltagy"], "2021", zotero_key="KEY"),
-                          "u": Reference(["Lewis"], "2020")}
+                          "u": Reference(["Lewis"], "2020"),
+                          "x": Reference(["Vaswani"], "2017", arxiv_id="1706.03762v7")}
     answers = events(client.post("/api/ask", json={"question": "q"}))[-1]["result"]["answers"]
 
-    assert [(a["cite"], a["zotero"]) for a in answers] == [
-        ("Dasigi et al., 2021", "zotero://open-pdf/library/items/KEY?page=3"),
-        ("Lewis, 2020", None),
-        ("", None)]
+    assert [(a["cite"], a["curated"], a["zotero"]) for a in answers] == [
+        ("Dasigi et al., 2021", True, "zotero://open-pdf/library/items/KEY?page=3"),
+        ("Lewis, 2020", False, None),
+        ("", False, None),
+        ("Vaswani, 2017", True, None)]
 
 
 def test_the_log_rotates_in_the_data_folder_and_reaches_the_terminal(tmp_path):
