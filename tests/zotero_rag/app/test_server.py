@@ -107,11 +107,10 @@ def test_the_page_and_its_icons_are_served(client):
         assert client.get(path).status_code == 200, path
 
 
-def test_collection_labels_spell_the_full_path():
-    labels = server.collection_labels([{"id": 1, "name": "ML", "parent_id": None},
-                                       {"id": 2, "name": "NLP", "parent_id": 1},
-                                       {"id": 3, "name": "QA", "parent_id": 2}])
-    assert labels == {"Whole library": None, "ML": 1, "ML / NLP": 2, "ML / NLP / QA": 3}
+def test_a_collection_is_named_with_those_it_is_in():
+    assert server.collection_paths([{"id": 1, "name": "ML", "parent_id": None},
+                                    {"id": 2, "name": "NLP", "parent_id": 1},
+                                    {"id": 3, "name": "QA", "parent_id": 2}]) == {1: "ML", 2: "ML / NLP", 3: "ML / NLP / QA"}
 
 
 def test_models_are_listed_and_removed_without_the_pipeline(client, monkeypatch):
@@ -195,7 +194,7 @@ def test_upload_indexes_the_files_and_reports(client):
                                 files=[("files", ("../a.pdf", b"%PDF-1", "application/pdf"))]))
 
     assert stream[0] == {"type": "progress", "stage": "encoding", "message": "half", "fraction": 0.5}
-    assert stream[-1]["result"] == [{"level": "success", "text": "Indexed 1 PDF(s), 7 chunks."}]
+    assert stream[-1]["result"] == [{"level": "success", "text": "Added 1 PDF."}]
     [item] = server.state["rag"].items
     assert (item.title, item.source.uploaded_file.read()) == ("a", b"%PDF-1")
 
@@ -212,7 +211,7 @@ def test_one_paper_failing_leaves_the_others_indexed(client):
         ("Paper 1 of 4: a", 0.125), ("Paper 2 of 4: b", 0.375),
         ("Paper 3 of 4: c", 0.625), ("Paper 4 of 4: d", 0.875)]
     assert [(r["level"], r["text"]) for r in stream[-1]["result"]] == [
-        ("success", "Indexed 2 PDF(s), 14 chunks."),
+        ("success", "Added 2 PDFs."),
         ("warning", "Title already in use: c"),
         ("warning", "Not added: “b”: out of memory.")]
 
@@ -234,62 +233,102 @@ def test_grobid_going_down_stops_the_run(client, monkeypatch):
 
 @pytest.fixture
 def zotero(monkeypatch, tmp_path):
-    """A Zotero library with a collection "NLP" of three papers, one more outside it and an empty collection."""
+    """A Zotero library with four papers, "a" the oldest; the first three in the collection "ML / NLP"."""
     papers = []
     for title in ("a", "b", "c", "d"):
         (tmp_path / title).write_text(title)
-        papers.append(PDFIngestItem(title, PathSource(str(tmp_path / title))))
-    fake = types.SimpleNamespace(collections=[{"id": 1, "name": "NLP", "parent_id": None},
-                                              {"id": 2, "name": "Empty", "parent_id": None}],
-                                 papers={None: papers, 1: papers[:3], 2: []}, folder=tmp_path)
-    fake.read = lambda: (fake.collections, fake.papers)
+        papers.append((PDFIngestItem(title, PathSource(str(tmp_path / title)),
+                                     Reference(["Lo", "Lee"], "2021", zotero_key=title.upper())), set() if title == "d" else {2}))
+    collections = [{"id": 1, "name": "ML", "parent_id": None}, {"id": 2, "name": "NLP", "parent_id": 1}]
+    fake = types.SimpleNamespace(papers=papers, read=lambda: (collections, papers, 14))
     monkeypatch.setattr(server, "ZoteroDatabase", lambda folder: fake)
+    monkeypatch.setattr(server, "FAILED", {})
     return fake
 
 
 def in_zotero(client):
-    answer = client.get("/api/zotero/collections").json()
-    return answer["in_use"], [(c["label"], c["papers"], c["missing"]) for c in answer["collections"]]
+    return [(paper["id"], paper["failed"]) for paper in client.get("/api/zotero/papers").json()["papers"]]
 
 
-def test_the_papers_missing_from_the_library_are_counted_by_collection(client, zotero):
+def add_from_zotero(client, *ids):
+    return events(client.post("/api/index/zotero", json={"ids": ids}))
+
+
+def unreadable(title):
+    return UpsertResult(failed_pdfs=[{"title": title, "error": "its text could not be read"}])
+
+
+def test_the_papers_missing_from_the_library_are_listed_newest_first(client, zotero):
     rag = server.rag()
-    rag.titles = ["a"]
-    assert in_zotero(client) == (False, [("Whole library", 4, 3), ("Empty", 0, 0), ("NLP", 3, 2)])
-    rag.titles, rag.zotero_keys = ["a", "b", "c", "d"], {"a": "KEY"}
-    assert in_zotero(client) == (True, [("Whole library", 4, 0), ("Empty", 0, 0), ("NLP", 3, 0)])
+    rag.titles = ["a", "b"]
+    paper = {"cite": "Lo and Lee, 2021", "authors": ["Lo", "Lee"], "failed": None}
+    assert client.get("/api/zotero/papers").json() == {"in_use": False, "pdfs": 4, "absent": 14, "added": ["library/A", "library/B"], "papers": [
+        {"id": "library/D", "title": "d", "collections": []} | paper,
+        {"id": "library/C", "title": "c", "collections": ["ML / NLP"]} | paper]}
+    rag.titles, rag.zotero_keys = ["a", "b", "c", "d"], {"a": "A"}
+    assert client.get("/api/zotero/papers").json() == {"in_use": True, "pdfs": 4, "absent": 14, "papers": [],
+                                                        "added": ["library/A", "library/B", "library/C", "library/D"]}
 
 
-def test_only_the_papers_missing_from_a_zotero_collection_are_indexed(client, zotero):
-    """As many as were counted: those that fail are named."""
+def test_the_chosen_zotero_papers_alone_are_added(client, zotero):
     server.rag().titles = ["a"]
-    FakeRAG.outcomes = {"c": UpsertResult(failed_pdfs=[{"title": "c", "error": "its text could not be read"}])}
-    index = lambda label: events(client.post("/api/index/zotero", json={"label": label}))
-    stream = index("NLP")
-    assert [e["message"] for e in stream[:-1]] == ["Paper 1 of 2: b", "Paper 2 of 2: c"]
-    assert texts(stream) == [("success", "Indexed 1 PDF(s), 7 chunks."),
-                             ("warning", "Not added: “c”: its text could not be read.")]
-    server.rag().titles = ["a", "b", "c"]  # by other means, since the page counted
-    assert texts(index("NLP")) == [("info", "Nothing new to index.")]
+    stream = add_from_zotero(client, "library/B", "library/D", "library/A", "library/GONE")  # A is indexed already
+    assert [e["message"] for e in stream[:-1]] == ["Paper 1 of 2: d", "Paper 2 of 2: b"]
+    assert texts(stream) == [("success", "Added 2 PDFs.")]
+    assert texts(add_from_zotero(client, "library/A", "library/GONE")) == [("info", "Nothing new to add.")]
 
 
-def test_a_collection_deleted_from_zotero_is_not_indexed(client, zotero):
-    answer = client.post("/api/index/zotero", json={"label": "Gone"})
-    assert (answer.status_code, answer.json()["detail"]) == (404, "That collection is no longer in Zotero.")
+@pytest.mark.parametrize("ids", [[], ["B"], ["library/../B"], ["groups/x/B"], ["users/B"], "library/B"])
+def test_something_else_than_zotero_papers_is_refused(client, zotero, ids):
+    assert client.post("/api/index/zotero", json={"ids": ids}).status_code == 422
 
 
-def test_zotero_is_counted_with_the_pipeline_free(client, zotero, monkeypatch):
+def test_a_zotero_paper_that_failed_is_listed_last_with_the_reason_until_added(client, zotero):
+    FakeRAG.outcomes = {"c": unreadable("c")}
+    server.rag().titles = ["a"]
+    assert texts(add_from_zotero(client, "library/C", "library/B")) == [
+        ("success", "Added 1 PDF."), ("warning", "Not added: “c”: its text could not be read.")]
+    assert in_zotero(client) == [("library/D", None), ("library/B", None), ("library/C", "its text could not be read")]
+    FakeRAG.outcomes = {}
+    assert texts(add_from_zotero(client, "library/C")) == [("success", "Added 1 PDF.")]
+    assert in_zotero(client) == [("library/D", None), ("library/C", None), ("library/B", None)]  # the stand-in lists nothing new
+
+
+def test_a_failed_zotero_pdf_is_new_again_once_replaced(client, zotero, tmp_path):
+    FakeRAG.outcomes = {"d": unreadable("d")}
+    add_from_zotero(client, "library/D")
+    assert in_zotero(client)[-1] == ("library/D", "its text could not be read")
+    (tmp_path / "d").write_text("a readable one")
+    assert in_zotero(client)[0] == ("library/D", None)
+
+
+def test_the_readable_pdf_of_a_paper_takes_the_place_of_the_failed_one(client, zotero, tmp_path):
+    FakeRAG.outcomes = {"d": unreadable("d")}
+    add_from_zotero(client, "library/D")
+    (tmp_path / "d2").write_text("d2")
+    zotero.papers.append((PDFIngestItem("d", PathSource(str(tmp_path / "d2")), Reference([], None, zotero_key="D2")), set()))
+    assert [i for i in in_zotero(client) if "/D" in i[0]] == [("library/D2", None)]
+
+
+def test_a_service_going_down_is_not_a_failure_of_the_zotero_paper(client, zotero, monkeypatch):
+    FakeRAG.outcomes = {"d": unreadable("d")}
+    monkeypatch.setattr(server, "grobid_is_alive", lambda url: False)
+    assert add_from_zotero(client, "library/D")[-1]["type"] == "error"
+    assert in_zotero(client)[0] == ("library/D", None)
+
+
+def test_zotero_is_compared_with_the_pipeline_free(client, zotero, monkeypatch):
     """Reading many files takes seconds: questions are answered meanwhile."""
-    count = server.not_indexed
+    compare = server.not_indexed
 
-    def counted(items, indexed):
+    def compared(items, indexed):
         assert not server.LOCK.locked()
-        return count(items, indexed)
-    monkeypatch.setattr(server, "not_indexed", counted)
-    assert in_zotero(client)[1][0] == ("Whole library", 4, 4)
+        return compare(items, indexed)
+    monkeypatch.setattr(server, "not_indexed", compared)
+    assert len(in_zotero(client)) == 4
 
 
-def test_two_counts_at_once_read_each_file_once(client, zotero, monkeypatch):
+def test_two_comparisons_at_once_read_each_file_once(client, zotero, monkeypatch):
     server.rag()
     read = []
 
@@ -299,19 +338,18 @@ def test_two_counts_at_once_read_each_file_once(client, zotero, monkeypatch):
         return path
     monkeypatch.setattr(zotero_db, "compute_file_hash", slow_hash)
     with ThreadPoolExecutor() as pool:
-        first, second = pool.map(lambda _: server.zotero_collections(), range(2))
+        first, second = pool.map(lambda _: server.zotero_papers(), range(2))
     assert first == second
-    assert sorted(read) == [item.source.path for item in zotero.papers[None]]
+    assert sorted(read) == [item.source.path for item, _ in zotero.papers]
 
 
 @pytest.mark.parametrize("error", [sqlite3.DatabaseError("malformed"), PermissionError(), FileNotFoundError()])
 def test_a_zotero_that_cannot_be_read_is_not_taken_for_one_with_nothing_new(client, zotero, error):
-    def unreadable():
+    def damaged():
         raise error
-    zotero.read = unreadable
-    for answer in (client.get("/api/zotero/collections"), client.post("/api/index/zotero", json={"label": "NLP"})):
-        assert answer.status_code == 503
-        assert answer.json()["detail"].startswith("Could not read Zotero.")
+    zotero.read = damaged
+    for answer in (client.get("/api/zotero/papers"), client.post("/api/index/zotero", json={"ids": ["library/A"]})):
+        assert (answer.status_code, answer.json()["detail"]) == (503, "Could not read Zotero. Try again in a moment.")
 
 
 PAPERS = {"2005.11401v4": ("RAG", "Lewis", "2020"), "2105.03011v1": ("Qasper", "Dasigi", "2021"),
@@ -356,7 +394,7 @@ def test_an_arxiv_link_is_downloaded_and_indexed_under_arxiv_s_metadata(client, 
     stream = add_from_arxiv(client, "https://arxiv.org/abs/2005.11401")
     assert [(e["stage"], e["message"]) for e in stream[:-1]] == [
         ("arxiv", "RAG"), ("download", "RAG"), ("encoding", "half")]
-    assert texts(stream) == [("success", "Indexed 1 PDF(s), 7 chunks.")]
+    assert texts(stream) == [("success", "Added 1 PDF.")]
     assert (arxiv.asked, arxiv.downloaded) == ([["2005.11401"]], [RAG_ID])
     [item] = server.state["rag"].items
     assert (item.title, item.reference.cite()) == ("RAG", "Lewis, 2020")
@@ -369,7 +407,7 @@ def test_several_arxiv_papers_are_looked_up_at_once_and_added_one_by_one(client,
         ("download", "Paper 1 of 3: RAG", 0.0), ("encoding", "Paper 1 of 3: RAG", 0.17),
         ("download", "Paper 2 of 3: Qasper", 0.33), ("encoding", "Paper 2 of 3: Qasper", 0.5),
         ("download", "Paper 3 of 3: Attention", 0.67), ("encoding", "Paper 3 of 3: Attention", 0.83)]
-    assert texts(stream) == [("success", "Indexed 3 PDF(s), 21 chunks.")]
+    assert texts(stream) == [("success", "Added 3 PDFs.")]
     assert arxiv.asked == [list(PAPERS)]
 
 
@@ -377,7 +415,7 @@ def test_one_arxiv_paper_failing_is_named_and_the_others_are_added(client, arxiv
     arxiv.broken = {RAG_ID}
     FakeRAG.outcomes = {"Qasper": UpsertResult(failed_pdfs=[{"title": "Qasper", "error": "its text could not be read"}])}
     assert texts(add_from_arxiv(client, *PAPERS, "2601.99999")) == [
-        ("success", "Indexed 1 PDF(s), 7 chunks."),
+        ("success", "Added 1 PDF."),
         ("warning", "Not added: “RAG”: arXiv has no PDF for this paper."),
         ("warning", "arXiv has no paper 2601.99999. Check the link."),
         ("warning", "Not added: “Qasper”: its text could not be read.")]
@@ -386,7 +424,7 @@ def test_one_arxiv_paper_failing_is_named_and_the_others_are_added(client, arxiv
 def test_once_arxiv_refuses_the_papers_left_are_named_and_not_asked_for(client, arxiv):
     arxiv.refused = {QASPER_ID}
     assert texts(add_from_arxiv(client, *PAPERS, "2601.99999")) == [
-        ("success", "Indexed 1 PDF(s), 7 chunks."),
+        ("success", "Added 1 PDF."),
         ("warning", "Not added: “Qasper”: arXiv is refusing requests for now."),
         ("warning", "arXiv has no paper 2601.99999. Check the link."),
         ("warning", "Not tried: “Attention”.")]
@@ -409,7 +447,7 @@ def test_an_arxiv_paper_already_indexed_is_not_downloaded(client, arxiv):
 
     # Qasper was uploaded by hand: known by its title alone
     assert texts(add_from_arxiv(client, *PAPERS)) == [
-        ("success", "Indexed 1 PDF(s), 7 chunks."),
+        ("success", "Added 1 PDF."),
         ("info", "Already in your library: “My file”."), ("info", "Already in your library: “Qasper”.")]
     assert arxiv.downloaded == [ATTENTION_ID]
 
@@ -591,5 +629,5 @@ def test_a_computer_without_zotero_is_told_so(client, monkeypatch):
         raise ValueError("no folder")
 
     monkeypatch.setattr(server, "ZoteroDatabase", missing)
-    for answer in (client.get("/api/zotero/collections"), client.post("/api/index/zotero", json={"label": "x"})):
+    for answer in (client.get("/api/zotero/papers"), client.post("/api/index/zotero", json={"ids": ["library/A"]})):
         assert (answer.status_code, answer.json()["detail"]) == (404, "Zotero was not found on this computer.")

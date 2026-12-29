@@ -246,23 +246,18 @@ footer.row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px
 .sheet header { display: flex; align-items: center; gap: 8px; padding: 16px 16px 12px 22px; }
 .sheet header div { flex: 1; }
 .sheet section { padding: 0 22px; }
-.add { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; padding-bottom: 18px !important; border-bottom: 1px solid var(--line); }
-.add label.btn { cursor: pointer; }
-.add .hint { grid-column: 1 / -1; margin: 0; }
-.list-tools { display: flex; gap: 8px; padding-top: 16px !important; padding-bottom: 10px !important; }
+.list-tools { display: flex; gap: 8px; padding-top: 4px !important; padding-bottom: 10px !important; }
 .list-tools input { flex: 1; }
-.add .btn, .list-tools .btn { height: 38px; }
-#zotero-button, #arxiv-button { min-width: 128px; }
-.found { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--muted); }
-.found > :not(:empty) { margin-bottom: 10px; }
+.list-tools .btn, .list-tools select { height: 38px; }
+#arxiv-button { min-width: 76px; }
 .pdfs { list-style: none; margin: 0; padding: 0 12px !important; overflow-y: auto; flex: 1; }
 .pdfs label { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 10px; cursor: pointer; font-size: 14px; }
 .pdfs label:hover { background: var(--hover); }
 .pdfs .check { width: 18px; height: 18px; border-radius: 5px; }
 .pdfs .check:checked::after { width: 5px; height: 8px; }
 .pdfs .result { padding-bottom: 8px; }
-.result label { align-items: flex-start; padding-bottom: 2px; line-height: 1.45; }
-.result label:has(:disabled) { color: var(--muted); cursor: default; }
+.pane .result label { padding-bottom: 2px; }
+.pane label:has(:disabled) { color: var(--muted); cursor: default; }
 .result details { margin: 0 10px 0 40px; }
 .pdfs .none { padding: 40px 10px; text-align: center; color: var(--muted); font-size: 14px; }
 .warn { font-size: 13px; color: var(--warning); margin: 0 0 8px; }
@@ -271,7 +266,23 @@ footer.row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px
 .models li { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
 .sheet footer { display: flex; justify-content: space-between; gap: 8px; padding: 12px 22px 18px; border-top: 1px solid var(--line); }
 .sheet footer #clear { margin-right: auto; }
-#add-found { margin-left: auto; }
+.pane footer .btn { margin-left: auto; }
+.nav-item .count.new { color: var(--accent); font-weight: 600; }
+.sheet header .back { margin-left: -14px; }
+.back svg { transform: rotate(180deg); }
+.pane { display: contents; }
+.sources { list-style: none; margin: 0; padding: 0 12px; }
+.sources button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; border: 0; border-radius: 10px; background: none; text-align: left; }
+.sources button:hover { background: var(--hover); }
+.sources span { flex: 1; font-size: 14px; font-weight: 500; }
+.sources svg { color: var(--muted); }
+.sources .mark { width: 32px; height: 32px; padding: 7px; border-radius: 8px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); stroke: none; }
+.sources small, .pdfs small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+.pane .pdfs label { align-items: flex-start; line-height: 1.45; }
+.pdfs .rest { padding: 10px; }
+.pdfs .none .btn { margin: 14px auto 0; color: var(--text); }
+.list-tools select { flex: 0 1 42%; }
+#source-name:focus { outline: none; }
 .drop-overlay {
   position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; pointer-events: none;
   background: color-mix(in srgb, var(--bg) 80%, transparent); backdrop-filter: blur(4px);
@@ -304,10 +315,8 @@ dialog .toasts { position: absolute; width: calc(100% - 32px); }
   .msg { gap: 10px; }
 }
 @media (max-width: 460px) {
-  .add { grid-template-columns: auto 1fr; }
-  #zotero-button { grid-column: 1 / -1; }
-  .list-tools, .sheet footer { flex-wrap: wrap; }
-  .list-tools input, #arxiv-button, #ask-selected, #add-found { flex: 1 0 100%; }
+  .sheet footer { flex-wrap: wrap; }
+  .pane footer .btn, #ask-selected { flex: 1 0 100%; }
 }
 @media (prefers-color-scheme: dark) { .page:not(.loading) { filter: brightness(.88); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
@@ -318,6 +327,7 @@ dialog .toasts { position: absolute; width: calc(100% - 32px); }
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
   <symbol id="i-books" viewBox="0 0 24 24"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v15H6.5A2.5 2.5 0 0 0 4 20.5 2.5 2.5 0 0 0 6.5 23H20M8 7h8"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0ZM12 17v4"/></symbol>
   <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
   <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21 11-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9-9a3.7 3.7 0 0 1 5.2 5.2l-9 9a1.8 1.8 0 0 1-2.6-2.6l8.3-8.3"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></symbol>
@@ -338,6 +348,7 @@ dialog .toasts { position: absolute; width: calc(100% - 32px); }
     </div>
     <button class="nav-item" data-new-chat><svg><use href="#i-edit"/></svg>New chat</button>
     <button class="nav-item" data-library><svg><use href="#i-books"/></svg>Library<span class="count" id="count"></span></button>
+    <button class="nav-item" data-connectors><svg><use href="#i-plug"/></svg>Connectors<span class="count new" id="news"></span></button>
     <div class="history-label" id="history-label">Chats</div>
     <ul class="history" id="history"></ul>
   </aside>
@@ -355,10 +366,8 @@ dialog .toasts { position: absolute; width: calc(100% - 32px); }
     <div class="composer-wrap">
       <div class="scope" id="scope" hidden></div>
       <form class="composer" id="composer">
-        <label class="btn plain icon" title="Add PDFs to the library" aria-label="Add PDFs to the library">
-          <svg><use href="#i-clip"/></svg>
-          <input type="file" id="attach" accept="application/pdf,.pdf" multiple hidden>
-        </label>
+        <button type="button" class="btn plain icon" data-upload title="Add PDFs to the library" aria-label="Add PDFs to the library"><svg><use href="#i-clip"/></svg></button>
+        <input type="file" id="files" accept="application/pdf,.pdf" multiple hidden>
         <textarea id="question" rows="1" placeholder="Ask, or paste an arXiv link" aria-label="Question"></textarea>
         <button class="btn primary icon send" id="send" aria-label="Ask" title="Ask" disabled><svg><use href="#i-up"/></svg></button>
       </form>
@@ -370,20 +379,11 @@ dialog .toasts { position: absolute; width: calc(100% - 32px); }
 <dialog class="sheet" id="library">
   <header>
     <div><h3>Library</h3><p class="hint" id="library-count"></p></div>
-    <button class="btn plain icon" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
+    <button class="btn" data-upload><svg><use href="#i-plus"/></svg>Upload PDFs</button>
+    <button class="btn plain icon" data-close aria-label="Close" autofocus><svg><use href="#i-x"/></svg></button>
   </header>
-  <section class="add">
-    <label class="btn"><svg><use href="#i-plus"/></svg>Upload<input type="file" id="files" accept="application/pdf,.pdf" multiple hidden></label>
-    <select id="collection" aria-label="Zotero collection" disabled><option>Zotero…</option></select>
-    <button class="btn" id="zotero-button" disabled>Index</button>
-    <p class="hint" id="zotero-hint" hidden></p>
-  </section>
-  <section class="list-tools">
-    <input type="search" id="filter" placeholder="Filter or search arXiv" aria-label="Filter or search arXiv">
-    <button class="btn" id="arxiv-button" disabled>Search arXiv</button>
-  </section>
-  <section class="found"><div id="arxiv-status" role="status"></div><button class="link" id="arxiv-back" hidden>Back to library</button></section>
-  <section><p class="warn" id="inconsistent" hidden>Some indexed PDFs are missing from the cache: remove and re-add them to open or highlight them.</p></section>
+  <section class="list-tools"><input type="search" id="filter" placeholder="Filter PDFs" aria-label="Filter PDFs"></section>
+  <section><p class="warn" id="inconsistent" hidden>Some PDFs can no longer be opened or highlighted: remove them and add them again.</p></section>
   <ul class="pdfs" id="pdfs"></ul>
   <section class="models" id="models" hidden>
     <details>
@@ -396,8 +396,37 @@ dialog .toasts { position: absolute; width: calc(100% - 32px); }
     <button class="btn plain danger" id="clear">Clear library</button>
     <button class="btn" id="remove" disabled>Remove selected</button>
     <button class="btn primary" id="ask-selected" disabled>Ask selected</button>
-    <button class="btn primary" id="add-found" disabled hidden>Add selected</button>
   </footer>
+</dialog>
+
+<dialog class="sheet" id="connectors" aria-labelledby="source-name">
+  <header>
+    <button class="btn plain icon back" id="back" aria-label="Back to Connectors" hidden><svg><use href="#i-chevron"/></svg></button>
+    <div><h3 id="source-name" tabindex="-1">Connectors</h3><p class="hint" id="source-state" role="status"></p></div>
+    <button class="btn plain icon" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
+  </header>
+  <ul class="sources" id="sources">
+    <li><button data-source="zotero"><svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><polygon fill="#db2c3a" points="13.863 2.73 13.027 1 2.137 1 2.137 3.8 2.137 3.921 8.822 3.921 1.289 13.233 2.137 15 13.863 15 13.863 12.142 13.863 12.021 6.448 12.021 13.863 2.73"/></svg>
+      <span>Zotero<small id="zotero-state">Checking…</small></span><svg><use href="#i-chevron"/></svg></button></li>
+    <li><button data-source="arxiv"><svg class="mark" viewBox="0 0 17.732 24.269" aria-hidden="true"><path d="M573.549,280.916l2.266,2.738,6.674-7.84c.353-.47.52-.717.353-1.117a1.218,1.218,0,0,0-1.061-.748h0a.953.953,0,0,0-.712.262Z" transform="translate(-566.984 -271.548)" fill="#bdb9b4"/><path d="M579.525,282.225l-10.606-10.174a1.413,1.413,0,0,0-.834-.5,1.09,1.09,0,0,0-1.027.66c-.167.4-.047.681.319,1.206l8.44,10.242h0l-6.282,7.716a1.336,1.336,0,0,0-.323,1.3,1.114,1.114,0,0,0,1.04.69A.992.992,0,0,0,571,293l8.519-7.92A1.924,1.924,0,0,0,579.525,282.225Z" transform="translate(-566.984 -271.548)" fill="#b31b1b"/><path d="M584.32,293.912l-8.525-10.275,0,0L573.53,280.9l-1.389,1.254a2.063,2.063,0,0,0,0,2.965l10.812,10.419a.925.925,0,0,0,.742.282,1.039,1.039,0,0,0,.953-.667A1.261,1.261,0,0,0,584.32,293.912Z" transform="translate(-566.984 -271.548)" fill="#bdb9b4"/></svg>
+      <span>arXiv<small>Search by topic or paste a link</small></span><svg><use href="#i-chevron"/></svg></button></li>
+  </ul>
+  <div class="pane" id="zotero" hidden>
+    <section class="list-tools">
+      <input type="search" id="zotero-filter" placeholder="Search Zotero" aria-label="Search Zotero">
+      <select id="collection" aria-label="Zotero collection"></select>
+    </section>
+    <ul class="pdfs" id="zotero-papers"></ul>
+    <footer><button class="btn primary" id="zotero-add"></button></footer>
+  </div>
+  <div class="pane" id="arxiv" hidden>
+    <section class="list-tools">
+      <input type="search" id="topic" placeholder="Topic or arXiv link" aria-label="Topic or arXiv link">
+      <button class="btn" id="arxiv-button" disabled>Search</button>
+    </section>
+    <ul class="pdfs" id="arxiv-papers"></ul>
+    <footer><button class="btn primary" id="arxiv-add" disabled>Add papers</button></footer>
+  </div>
 </dialog>
 
 <div class="menu" id="chat-menu" popover>
@@ -453,7 +482,7 @@ const icon = (name) => {
   svg.innerHTML = `<use href="#i-${name}"/>`;
   return svg;
 };
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const plural = (n, word) => `${n.toLocaleString("en")} ${word}${n === 1 ? "" : "s"}`;
 const STAGES = { rerank: "Ranking passages", read: "Reading", arxiv: "Contacting arXiv", download: "Downloading from arXiv",
                  pdf: "Parsing PDFs", encoding: "Embedding", upserting: "Saving" };
 
@@ -467,7 +496,7 @@ const save = (chat) => api(`/api/chats/${chat.id}`, { method: "PUT", json: { tit
 async function failure(response) {
   try {
     const { detail } = await response.json();
-    return new Error(typeof detail === "string" ? detail : detail.map((d) => d.msg).join("; "));
+    return Object.assign(new Error(typeof detail === "string" ? detail : detail.map((d) => d.msg).join("; ")), { status: response.status });
   } catch { return new Error(response.statusText); }
 }
 
@@ -501,13 +530,18 @@ async function stream(url, body, onProgress) {
   }
 }
 
-/** Toasts live in the topmost open dialog: outside it they are covered and cannot be clicked. */
-function homeToasts() { ([...document.querySelectorAll("dialog[open]")].at(-1) ?? document.body).append($("#toasts")); }
+/** Toasts and announcements live in the topmost open dialog: outside it they are covered, out of reach and not read out. */
+function homeNotices() {
+  const home = [...document.querySelectorAll("dialog[open]")].at(-1) ?? document.body;
+  if ($("#announce").parentNode === home) return;
+  $("#announce").textContent = "";  // not to be read out again
+  home.append($("#toasts"), $("#announce"));
+}
 
 function toast(text, level = "info") {
   const item = el("div", { className: `toast ${level}` }, el("span", { textContent: text }),
     el("button", { className: "btn plain icon", ariaLabel: "Dismiss", onclick: () => item.remove() }, icon("x")));
-  homeToasts();
+  homeNotices();
   $("#toasts").append(item);
   setTimeout(() => item.remove(), level === "error" ? 8000 : 4000);
 }
@@ -547,9 +581,9 @@ function welcome() {
   const box = el("div", { className: "welcome" }, el("h1", { textContent: heading }));
   if (!titles?.length || grobid === false) box.append(services());
   if (titles?.length === 0) box.append(el("div", { className: "steps" },
-    el("button", { className: "btn primary", textContent: "Connect Zotero", disabled: grobid === false, onclick: openLibrary }),
-    el("button", { className: "btn", textContent: "Upload PDFs", disabled: grobid === false, onclick: () => $("#attach").click() }),
-    el("button", { className: "btn", textContent: "Search arXiv", onclick: () => { openLibrary(); $("#filter").focus(); } })));
+    el("button", { className: "btn primary", textContent: "Add from Zotero", disabled: grobid === false, onclick: () => openConnectors("zotero") }),
+    el("button", { className: "btn", textContent: "Upload PDFs", disabled: grobid === false, onclick: () => $("#files").click() }),
+    el("button", { className: "btn", textContent: "Search arXiv", onclick: () => openConnectors("arxiv") })));
   return box;
 }
 
@@ -568,7 +602,7 @@ function botMessage() {
 }
 
 /** For screen readers, which are not told of what changes in the thread. */
-const announce = (text) => ($("#announce").textContent = text);
+const announce = (text) => { homeNotices(); $("#announce").textContent = text; };
 
 function status(body, text) {
   const announced = new Set([text]);  // each stage once, however many papers go through it
@@ -922,6 +956,7 @@ $("#composer").onsubmit = (event) => {
 function index(sources, url, payload, label = "Preparing") {
   if (busy) return void toast("Wait for the current operation to finish.");
   $("#library").close();
+  $("#connectors").close();
   if (grobid === false) return void toast("GROBID is not running yet: PDFs can be added once it is ready.", "error");
   const chips = fileChips(sources);
   return exchange(chips, label, async (body, update) => {
@@ -937,8 +972,9 @@ function index(sources, url, payload, label = "Preparing") {
     } finally {
       await loadLibrary();  // a run that stops midway has indexed some papers
     }
-    const added = Number(report[0].text.match(/^Indexed (\d+)/)?.[1] ?? 0);
-    if (report.some((r) => r.level !== "info")) record({ kind: "index", sources, report }, `Added ${sources.length === 1 ? sources[0] : plural(added, "PDF")}`);
+    const added = Number(report[0].text.match(/^Added (\d+)/)?.[1] ?? 0), asked = payload.ids?.length ?? sources.length;
+    if (report.some((r) => r.level !== "info")) record({ kind: "index", sources, report },
+      asked > 1 ? `Added ${plural(added, "PDF")}` : `${added ? "Added" : "Not added:"} ${sources[0]}`);
     body.append(notes(report));
     if (titles.length && report.some((r) => r.level === "success")) {
       body.append(el("p", { className: "ready", textContent: `Ready: ask anything about your ${plural(titles.length, "PDF")}.` }));
@@ -968,8 +1004,8 @@ function upload(files) {
   index(pdfs.map((file) => file.name), "/api/index/upload", form);
 }
 
-for (const input of [$("#attach"), $("#files")])
-  input.onchange = () => { upload(input.files); input.value = ""; };
+$("#files").onchange = ({ target }) => { upload(target.files); target.value = ""; };
+document.querySelectorAll("[data-upload]").forEach((button) => (button.onclick = () => $("#files").click()));
 
 let dragDepth = 0;
 const dragsFiles = (event) => event.dataTransfer?.types.includes("Files");
@@ -1003,8 +1039,9 @@ async function loadLibrary() {
   $("#count").textContent = titles.length || "";
   $("#library-count").textContent = plural(titles.length, "PDF");
   renderLibrary();
+  renderFound();
   refreshWelcome();
-  loadZotero();  // not awaited: the page does not wait for the count
+  loadZotero();  // not awaited: the page does not wait for it
 }
 
 /** Check GROBID until it answers: the launcher opens the page before it has started. */
@@ -1025,21 +1062,18 @@ function showBanner(error) {
     el("button", { className: "btn small", textContent: "Retry", onclick: loadLibrary }))));
 }
 
-/** The list is the library, or what arXiv found; the footer acts on the one shown. */
+const filter = $("#filter");
+filter.oninput = renderLibrary;
 function renderLibrary() {
-  for (const id of ["#clear", "#remove", "#ask-selected"]) $(id).hidden = !!found;
-  $("#add-found").hidden = $("#arxiv-back").hidden = !found;
-  if (found) return renderFound();
   const wanted = filter.value.trim().toLowerCase();
   const rows = (titles ?? []).filter((title) => title.toLowerCase().includes(wanted)).map((title) => {
     const check = el("input", { type: "checkbox", className: "check", checked: chosen.has(title) });
     check.onchange = () => { check.checked ? chosen.add(title) : chosen.delete(title); renderChosen(); };
     return el("li", {}, el("label", {}, check, el("span", { textContent: title })));
   });
-  if (!rows.length) rows.push(el("li", { className: "none",
-    textContent: ARXIV.test(wanted) ? "Press Enter to add this paper from arXiv."
-      : wanted ? `No PDF matches the filter.${$("#arxiv-status").hasChildNodes() ? "" : " Search arXiv for it?"}`
-      : "No PDFs yet. Upload some, index a Zotero collection or search arXiv." }));
+  if (!rows.length) rows.push(el("li", { className: "none" }, ...(wanted ? ["No PDF matches the filter."]
+    : ["No PDFs yet. Upload some, or add papers from ", el("button", { className: "link", textContent: "Connectors",
+        onclick: () => { $("#library").close(); openConnectors(); } }), "."])));
   $("#pdfs").replaceChildren(...rows);
   $("#clear").disabled = !titles?.length;
   renderChosen();
@@ -1059,17 +1093,224 @@ $("#ask-selected").onclick = () => {
   question.focus();
 };
 
-// ---- arXiv search, in the library's list --------------------------------
-let found = null;    // the papers on screen instead of the library
+// ---- Connectors: where papers come from ---------------------------------
+let source = null;  // the one open; null: the list of them
+
+function openConnectors(name = null) {
+  $("#connectors").showModal();
+  homeNotices();
+  source = null;
+  showSource(name);
+  if (!adding.size) loadZotero();  // else at the end
+}
+
+function showSource(name) {
+  const from = source ?? "zotero";
+  source = name;
+  $("#sources").hidden = !!name;
+  $("#back").hidden = !name;
+  $("#zotero").hidden = name !== "zotero";
+  $("#arxiv").hidden = name !== "arxiv";
+  $("#source-name").textContent = { zotero: "Zotero", arxiv: "arXiv" }[name] ?? "Connectors";
+  (name === "arxiv" ? $("#topic") : name ? $("#source-name") : $(`[data-source=${from}]`)).focus();
+  seeZotero();
+  renderState();
+}
+document.querySelectorAll("[data-source]").forEach((button) => (button.onclick = () => showSource(button.dataset.source)));
+$("#back").onclick = () => showSource(null);
+
+/** The line under the title: how many papers the list shows. */
+function renderState() {
+  const text = source === "arxiv" ? pending ? "Searching arXiv…"
+      : found ? `${found.length} of ${plural(matching, "paper")} on arXiv` : "Sent to arXiv only when you search."
+    : source === "zotero" && zotero?.papers.length ? zoteroCount() : "";
+  if ($("#source-state").textContent !== text) $("#source-state").textContent = text;  // read out only if it changes
+}
+
+/** Redraw a list that may have the focus: it stays on the same paper, or on the button in its place. */
+function redraw(list, rows) {
+  const held = list.contains(document.activeElement) ? document.activeElement : null;
+  list.replaceChildren(...rows);
+  if (held) ([...list.querySelectorAll("input")].find((check) => check.value === held.value) ?? $("button", list) ?? $("#source-name")).focus();
+}
+
+// ---- Zotero
+let zotero = null;    // the papers it has and the library has not; null until read, or if it cannot be
+let trouble = null;   // why not: "missing" or "unreadable"
+let look = null, looked = 0;  // the reading under way, and when the last began
+const ticked = new Set(), adding = new Set();  // ids
+const LETTERS = { ø: "o", ł: "l", đ: "d", ı: "i", ß: "ss", æ: "ae", œ: "oe" };  // with no accent to take off
+const plain = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+  .replace(/[øłđıßæœ]/g, (letter) => LETTERS[letter]).replace(/\s+/g, " ").trim();
+const listed = () => zotero?.papers ?? [];
+const fresh = () => listed().filter((paper) => !paper.failed && !adding.has(paper.id));
+
+/** Read what Zotero has and the library has not. The previous list stays until the new one is ready. */
+async function loadZotero() {
+  look?.abort();  // one at a time, and only the latest counts
+  const { signal } = look = new AbortController();
+  looked = Date.now();
+  const before = JSON.stringify([zotero, trouble, [...adding]]);
+  try {
+    zotero = await api("/api/zotero/papers", { signal });
+    trouble = null;
+  } catch (error) {
+    if (signal.aborted) return;
+    zotero = null;
+    trouble = error.status === 404 ? "missing" : "unreadable";
+  }
+  adding.clear();
+  if (zotero) for (const id of ticked) if (!zotero.papers.some((paper) => paper.id === id)) ticked.delete(id);
+  if (JSON.stringify([zotero, trouble, []]) !== before) renderZotero();
+  seeZotero();
+}
+
+/** Papers listed once, or in the library, are no longer news, in the sidebar or on the empty chat: not even once removed. */
+const seen = new Set(JSON.parse(localStorage.getItem("zotero-seen") ?? "[]"));
+function seeZotero() {
+  const before = seen.size;
+  zotero?.added.forEach((id) => seen.add(id));
+  if (source === "zotero" && $("#connectors").open) fresh().forEach((paper) => seen.add(paper.id));
+  if (seen.size > before) localStorage.setItem("zotero-seen", JSON.stringify([...seen]));
+  const news = unseen().length;
+  $("#news").textContent = news ? `${news.toLocaleString("en")} new` : "";
+  $("[data-connectors]").ariaLabel = news ? `Connectors, ${plural(news, "new paper")} in Zotero` : null;
+  offerZotero();
+}
+
+/** What Zotero has got since its list was last seen: only for who already has papers from it. */
+function unseen() {
+  return zotero?.in_use && titles?.length ? fresh().filter(({ id }) => !seen.has(id)) : [];
+}
+
+function offerZotero() {
+  $("#offer")?.remove();
+  const papers = unseen();
+  if (!papers.length || !$(".chat").classList.contains("empty")) return;
+  $("#fine").append(el("span", { id: "offer" }, " · ",
+    el("button", { className: "link", textContent: `add ${plural(papers.length, "paper")} from Zotero`, onclick: () => addFromZotero(papers) })));
+}
+
+/** The papers in the list: those of the chosen collection that match the search. */
+function shownPapers() {
+  const wanted = plain($("#zotero-filter").value), collection = $("#collection").value;
+  return listed().filter((paper) => (!collection || paper.collections.includes(collection))
+    && plain([paper.title, ...paper.authors, paper.cite].join(" ")).includes(wanted));
+}
+
+function freshShown() {
+  const shown = new Set(shownPapers());
+  return fresh().filter((paper) => shown.has(paper));
+}
+
+function zoteroCount() {
+  const all = fresh().length, shown = freshShown().length;
+  if (!all) return adding.size ? "Adding papers…" : "Nothing new to add";
+  return `${shown < all ? `${shown.toLocaleString("en")} of ` : ""}${plural(all, "paper")} to add`;
+}
+
+function renderZotero() {
+  const news = fresh().length, papers = listed();
+  $("#zotero-state").textContent = adding.size ? "Adding papers…"
+    : trouble ? trouble === "missing" ? "Not found on this computer" : "Could not be read"
+    : !zotero ? "Checking…" : !zotero.pdfs ? "No PDFs on this computer" : news ? `${plural(news, "paper")} to add` : "Nothing to add";
+  const names = [...new Set(papers.flatMap((paper) => paper.collections))].sort((a, b) => a.localeCompare(b));
+  const menu = $("#collection"), kept = menu.value;
+  if (["", ...names].join("\n") !== [...menu.options].map((option) => option.value).join("\n")) {  // else it may be open
+    menu.replaceChildren(new Option("All papers", ""), ...names.map((name) => new Option(name, name)));
+    if (names.includes(kept)) menu.value = kept;
+  }
+  menu.hidden = !names.length;
+  $("#zotero .list-tools").hidden = $("#zotero footer").hidden = !papers.length;
+  renderPapers();
+  renderState();
+}
+
+function renderPapers() {
+  const rows = shownPapers().map(({ id, title, cite, failed }) => {
+    const check = el("input", { type: "checkbox", className: "check", value: id, checked: ticked.has(id), disabled: adding.has(id) });
+    check.onchange = () => { check.checked ? ticked.add(id) : ticked.delete(id); renderTicked(); };
+    const about = adding.has(id) ? "Adding…" : failed ? `Not added last time: ${failed}` : cite;
+    return el("li", {}, el("label", {}, check, el("span", {}, title, ...(about ? [el("small", { textContent: about })] : []))));
+  });
+  if (!rows.length) rows.push(el("li", { className: "none" }, el("div", { textContent:
+      trouble === "missing" ? "Zotero was not found on this computer. Glisk looks for a folder named Zotero in your home folder. If yours is elsewhere, start Glisk with ZOTERO_DATA_DIR set to it."
+      : trouble ? "Could not read Zotero. Try again in a moment."
+      : !zotero ? "Checking Zotero…"
+      : !zotero.pdfs ? "Zotero has no PDFs on this computer."
+      : zotero.papers.length ? "No paper to add matches. It may already be in your library."
+      : "Every PDF in Zotero is already in your library." }),
+    ...(trouble ? [el("button", { className: "btn", textContent: "Check again", onclick: checkAgain })] : [])));
+  if (zotero?.absent) rows.push(el("li", { className: "hint rest", textContent: zotero.absent === 1
+    ? "1 more PDF is in Zotero but not on this computer. Open it in Zotero to download it."
+    : `${plural(zotero.absent, "more PDF")} are in Zotero but not on this computer. Open them in Zotero to download them.` }));
+  redraw($("#zotero-papers"), rows);
+  renderTicked();
+}
+
+async function checkAgain() {
+  const message = $("#zotero-papers .none div"), problem = message.textContent;
+  if (message.ariaBusy) return;
+  message.ariaBusy = true;
+  announce(message.textContent = "Checking Zotero…");
+  await loadZotero();
+  if (!trouble || !message.isConnected) return;  // the list has been redrawn
+  message.ariaBusy = null;
+  announce(message.textContent = problem);
+}
+
+/** What the button adds: the ticked papers, also those not on screen, or else every new one in the list. */
+function chosenPapers() {
+  return ticked.size ? listed().filter((paper) => ticked.has(paper.id)) : freshShown();
+}
+
+function renderTicked() {
+  const button = $("#zotero-add"), count = chosenPapers().length;
+  const filtered = !ticked.size && count > 1 && shownPapers().length < listed().length;
+  button.disabled = !count;
+  button.textContent = !count ? "Add papers" : filtered ? `Add all ${count.toLocaleString("en")} shown`
+    : `Add ${!ticked.size && count > 1 ? "all " : ""}${plural(count, "paper")}`;
+}
+
+async function addFromZotero(papers) {
+  if (papers.length > 50 && !busy && grobid !== false && !await confirmAction(`Add ${plural(papers.length, "paper")} from Zotero?`,
+    "This can take a long time, and Glisk cannot answer questions until it is done.", "Add papers", "primary")) return;
+  const ids = papers.map((paper) => paper.id);
+  const sources = papers.length > 10 ? [`${plural(papers.length, "paper")} from Zotero`] : papers.map((paper) => paper.title);
+  if (!index(sources, "/api/index/zotero", { ids })) return;
+  look?.abort();  // it would not know of these
+  for (const id of ids) { adding.add(id); ticked.delete(id); }
+  $("#zotero-filter").value = "";
+  renderZotero();
+  seeZotero();
+}
+$("#zotero-add").onclick = () => addFromZotero(chosenPapers());
+
+let typing = 0;
+$("#zotero-filter").oninput = () => {
+  renderPapers();
+  clearTimeout(typing);
+  typing = setTimeout(renderState, 400);  // it is read out: not at every key
+};
+$("#collection").onchange = () => { renderPapers(); renderState(); };
+
+// People add a paper to Zotero, then come back.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !busy && Date.now() - looked > 60000) loadZotero();
+});
+
+// ---- arXiv
+let found = null, matching = 0;  // what the last search gave, and how many papers match in all
+let problem = "";    // why it gave nothing, shown in the list's place
 let pending = null;  // the topic being searched; an answer to any other is late, and ignored
 const picked = new Set();  // the ids ticked
 
 function renderFound() {
-  const plain = (title) => title.toLowerCase().replace(/\s+/g, " ").trim();
   const present = new Set((titles ?? []).map(plain));
-  $("#pdfs").replaceChildren(...found.map((paper) => {
+  const rows = (found ?? []).map((paper) => {
     const known = present.has(plain(paper.title)), about = `about-${paper.id}`;
-    const check = el("input", { type: "checkbox", className: "check", checked: picked.has(paper.id), disabled: known });
+    if (known) picked.delete(paper.id);  // added by other means since it was ticked
+    const check = el("input", { type: "checkbox", className: "check", value: paper.id, checked: picked.has(paper.id), disabled: known });
     check.setAttribute("aria-describedby", about);
     check.onchange = () => { check.checked ? picked.add(paper.id) : picked.delete(paper.id); renderPicked(); };
     return el("li", { className: "result" },
@@ -1080,130 +1321,64 @@ function renderFound() {
         el("blockquote", { textContent: paper.abstract }),
         el("a", { className: "btn small", href: `https://arxiv.org/abs/${paper.id}`, target: "_blank", rel: "noopener" },
           "Open on arXiv", icon("open"))));
-  }));
+  });
+  if (problem) rows.push(el("li", { className: "none", textContent: problem }));
+  redraw($("#arxiv-papers"), rows);
   renderPicked();
+  renderState();
 }
 
 function renderPicked() {
-  $("#add-found").disabled = !picked.size;
-  $("#add-found").textContent = picked.size ? `Add ${plural(picked.size, "paper")}` : "Add selected";
+  $("#arxiv-add").disabled = !picked.size;
+  $("#arxiv-add").textContent = picked.size ? `Add ${plural(picked.size, "paper")}` : "Add papers";
 }
 
-async function searchArxiv(topic) {
-  if (topic === pending) return;
-  pending = topic;
-  const status = $("#arxiv-status");
-  let results = null;  // none: back to the library, not to what an earlier topic found
-  status.textContent = "Searching arXiv…";
+async function searchArxiv(text) {
+  if (text === pending) return;
+  pending = text;
+  renderState();
+  let papers = [], reason = "";
   try {
-    const { total, papers } = await api("/api/arxiv/search", { method: "POST", json: { text: topic } });
-    if (topic !== pending) return;
-    if (papers.length) {
-      status.textContent = `${papers.length} of ${total.toLocaleString("en")} papers on arXiv`;
-      results = papers;
-    } else status.replaceChildren(notes([{ level: "info", text: "No paper on arXiv matches. Try fewer or different words." }]));
+    const answer = await api("/api/arxiv/search", { method: "POST", json: { text } });
+    if (text !== pending) return;
+    ({ papers, total: matching } = answer);
+    if (!papers.length) reason = "No paper on arXiv matches. Try fewer or different words.";
   } catch (error) {
-    if (topic !== pending) return;
-    status.replaceChildren(notes([{ level: "error", text: error.message }]));
+    if (text !== pending) return;
+    reason = error.message;
   }
   pending = null;
-  found = results;
+  problem = reason;
+  found = papers.length ? papers : null;  // not what an earlier topic found
   picked.clear();
-  renderLibrary();
-  $("#pdfs").scrollTop = 0;
+  renderFound();
+  if (problem) announce(problem);
+  $("#arxiv-papers").scrollTop = 0;
 }
 
-const filter = $("#filter");
-filter.oninput = () => {
-  const text = filter.value.trim();
+const topic = $("#topic");
+topic.oninput = () => {
+  const text = topic.value.trim();
   $("#arxiv-button").disabled = !text;
-  $("#arxiv-button").textContent = ARXIV.test(text) ? "Add from arXiv" : "Search arXiv";
-  if (!text) {  // back to the library
-    found = pending = null;
-    picked.clear();
-    $("#arxiv-status").replaceChildren();
-  }
-  if (!found) renderLibrary();
-};
-// A topic goes to arXiv with the button alone: here Enter could mean the filter.
-filter.onkeydown = (event) => {
-  if (event.key === "Enter" && !event.isComposing && ARXIV.test(filter.value.trim())) addFromArxiv(filter);
+  $("#arxiv-button").textContent = ARXIV.test(text) ? "Add" : "Search";
+  if (text) return;
+  found = pending = null;
+  problem = "";
+  picked.clear();
+  renderFound();
 };
 $("#arxiv-button").onclick = () => {
-  const text = filter.value.trim();
-  if (ARXIV.test(text)) addFromArxiv(filter);
+  const text = topic.value.trim();
+  if (ARXIV.test(text)) addFromArxiv(topic);
   else searchArxiv(text);
 };
-
-function leaveFound() {
-  filter.value = "";
-  filter.oninput();
-}
-
-$("#arxiv-back").onclick = () => { leaveFound(); filter.focus(); };
-$("#add-found").onclick = () => {
+topic.onkeydown = (event) => { if (event.key === "Enter" && !event.isComposing) $("#arxiv-button").click(); };
+$("#arxiv-add").onclick = () => {
   const papers = found.filter((paper) => picked.has(paper.id));
-  if (index(papers.map((paper) => paper.title), "/api/index/arxiv", { ids: papers.map((paper) => paper.id) }, STAGES.arxiv))
-    leaveFound();
+  if (!index(papers.map((paper) => paper.title), "/api/index/arxiv", { ids: papers.map((paper) => paper.id) }, STAGES.arxiv)) return;
+  topic.value = "";
+  topic.oninput();
 };
-
-let zotero = null;  // the papers in Zotero and how many are not indexed; null until read, or if it cannot be
-let look = null, looked = 0;  // the reading under way, and when the last began
-
-/** Count what Zotero has and the library has not. The previous numbers stay until the new ones are ready. */
-async function loadZotero() {
-  look?.abort();  // one at a time, and only the latest counts
-  const { signal } = look = new AbortController();
-  const select = $("#collection"), hint = $("#zotero-hint");
-  looked = Date.now();
-  try {
-    zotero = await api("/api/zotero/collections", { signal });
-    hint.hidden = true;
-  } catch (error) {
-    if (signal.aborted) return;
-    zotero = null;
-    hint.textContent = error.message;
-    hint.hidden = false;
-  }
-  const labels = zotero ? zotero.collections.map(({ label }) => label) : ["Zotero unavailable"];
-  if (labels.join("\n") !== [...select.options].map(({ value }) => value).join("\n")) {  // else the choice stays as it is
-    const kept = select.value;
-    select.replaceChildren(...labels.map((label) => new Option(label, label)));
-    if (labels.includes(kept)) select.value = kept;
-  }
-  select.disabled = !zotero;
-  renderCollection();
-  offerZotero();
-}
-
-function renderCollection() {
-  const button = $("#zotero-button"), { label, papers, missing } = zotero?.collections[$("#collection").selectedIndex] ?? {};
-  button.disabled = !missing;
-  button.textContent = missing ? `Index ${missing}` : missing === undefined ? "Index" : papers ? "Up to date" : "No PDFs here";
-  button.ariaLabel = missing ? `Index ${plural(missing, "paper")} from ${label}` : null;
-}
-$("#collection").onchange = renderCollection;
-
-/** On the empty chat, offer the papers added to Zotero since: only to who already has papers from it. */
-function offerZotero() {
-  $("#offer")?.remove();
-  const missing = zotero?.in_use && titles?.length && zotero.collections[0].missing;
-  if (!missing || !$(".chat").classList.contains("empty")) return;
-  $("#fine").append(el("span", { id: "offer" }, " · ",
-    el("button", { className: "link", textContent: `add ${missing} from Zotero`, onclick: () => indexZotero(zotero.collections[0]) })));
-}
-
-async function indexZotero({ label, missing }) {
-  if (missing > 50 && !busy && grobid !== false && !await confirmAction(`Index ${missing} papers from Zotero?`,
-    "This can take a long time, and Glisk cannot answer questions until it is done.", "Index", "primary")) return;
-  index([`Zotero · ${label}`], "/api/index/zotero", { label });
-}
-$("#zotero-button").onclick = () => indexZotero(zotero.collections[$("#collection").selectedIndex]);
-
-// People add a paper to Zotero, then come back.
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !busy && Date.now() - looked > 60000) loadZotero();
-});
 
 const gigabytes = (bytes) => `${(bytes / 1e9).toFixed(1)} GB`;
 
@@ -1230,16 +1405,15 @@ $("#remove-models").onclick = async () => {
 
 function openLibrary() {
   $("#library").showModal();
-  loadZotero();
   loadModels();
 }
 
 document.querySelectorAll("[data-close]").forEach((button) => (button.onclick = () => button.closest("dialog").close()));
-$("#library").onclick = (event) => { if (event.target === event.currentTarget) event.currentTarget.close(); };
+for (const sheet of [$("#library"), $("#connectors")]) sheet.onclick = (event) => { if (event.target === sheet) sheet.close(); };
 
 $("#remove").onclick = async () => {
   const doomed = [...chosen];
-  if (!await confirmAction(`Remove ${plural(doomed.length, "PDF")}?`, "Their passages leave the index.", "Remove")) return;
+  if (!await confirmAction(`Remove ${plural(doomed.length, "PDF")}?`, "Glisk will no longer search them.", "Remove")) return;
   try {
     const report = await api("/api/library/remove", { method: "POST", json: { titles: doomed } });
     const removed = report.filter((r) => r.level === "success").length;
@@ -1252,7 +1426,7 @@ $("#remove").onclick = async () => {
 };
 
 $("#clear").onclick = async () => {
-  if (!await confirmAction("Clear the library?", "Every PDF and its passages leave the index. This cannot be undone.", "Clear everything")) return;
+  if (!await confirmAction("Clear the library?", "Every PDF leaves the library. This cannot be undone.", "Clear everything")) return;
   try {
     for (const { level, text } of await api("/api/library", { method: "DELETE" })) toast(text, level);
   } catch (error) {
@@ -1262,8 +1436,9 @@ $("#clear").onclick = async () => {
 };
 
 // ---- Wiring -----------------------------------------------------------
-document.querySelectorAll("dialog").forEach((dialog) => dialog.addEventListener("close", homeToasts));
+document.querySelectorAll("dialog").forEach((dialog) => dialog.addEventListener("close", homeNotices));
 document.querySelectorAll("[data-library]").forEach((button) => (button.onclick = openLibrary));
+document.querySelectorAll("[data-connectors]").forEach((button) => (button.onclick = () => openConnectors()));
 document.querySelectorAll("[data-new-chat]").forEach((button) => (button.onclick = newChat));
 document.querySelectorAll("[data-toggle-sidebar]").forEach((button) =>
   (button.onclick = () => $("#app").classList.toggle("collapsed")));
@@ -1279,6 +1454,7 @@ async function loadChats() {
 }
 
 renderThread();
+renderZotero();
 loadLibrary();
 watchGrobid();
 loadChats();

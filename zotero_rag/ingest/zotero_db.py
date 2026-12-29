@@ -58,8 +58,8 @@ class ZoteroDatabase:
     
     @staticmethod
     def find_zotero_dir(custom_dir: str | None = None) -> str:
-        """Find Zotero data directory."""
-        if custom_dir and os.path.exists(custom_dir):
+        """The Zotero data directory: the one given, right or wrong, else the first found in the usual places."""
+        if custom_dir:
             return custom_dir
         possible_paths = [
             os.path.expanduser(p) 
@@ -123,15 +123,21 @@ class ZoteroDatabase:
             with closing(sqlite3.connect(copy)) as conn:
                 yield conn
 
-    def _attachment_path(self, key: str, path: str | None) -> str | None:
+    def _attachment_path(self, key: str, path: str) -> str:
         """An attachment's file: ``storage:name`` lives in the attachment's storage folder."""
-        if path and path.startswith('storage:'):
+        if path.startswith('storage:'):
             return os.path.join(self.storage_dir, key, path.replace('storage:', ''))
         return path
 
-    def _items(self, conn: sqlite3.Connection, collection_id: int | None = None) -> list[PDFIngestItem]:
-        """The PDFs on this computer and not in Zotero's trash, of a collection or of the whole library."""
+    def _papers(self, conn: sqlite3.Connection) -> tuple[list[tuple[PDFIngestItem, set[int]]], int]:
+        """The PDFs on this computer and not in Zotero's trash, each with the ids of its collections, oldest first.
+
+        Then how many more Zotero could download here.
+        """
         cursor = conn.cursor()
+        collections: dict[int, set[int]] = {}
+        for collection_id, item_id in cursor.execute("SELECT collectionID, itemID FROM collectionItems"):
+            collections.setdefault(item_id, set()).add(collection_id)
         cursor.execute("""
             SELECT key, path, sourceItemID, libraryID FROM (
                 SELECT i.itemID, i.key, ia.path, COALESCE(ia.parentItemID, i.itemID) AS sourceItemID, i.libraryID
@@ -141,29 +147,25 @@ class ZoteroDatabase:
                 AND ia.path IS NOT NULL)
             WHERE itemID NOT IN (SELECT itemID FROM deletedItems)
             AND sourceItemID NOT IN (SELECT itemID FROM deletedItems)
-            AND (:collection IS NULL
-                 OR sourceItemID IN (SELECT itemID FROM collectionItems WHERE collectionID = :collection))
             ORDER BY itemID
-            """, {"collection": collection_id})
-        items: list[PDFIngestItem] = []
+            """)
+        papers, absent = [], 0
         for key, path, src_id, library_id in cursor.fetchall():
             pdf_path = self._attachment_path(key, path)
-            if pdf_path and os.path.exists(pdf_path):
-                items.append(PDFIngestItem(
+            if os.path.exists(pdf_path):
+                papers.append((PDFIngestItem(
                     title=_field(cursor, src_id, "title") or Path(pdf_path).stem,
                     source=PathSource(pdf_path),
-                    reference=_reference(cursor, src_id, key, library_id)))
-        return items
+                    reference=_reference(cursor, src_id, key, library_id)), collections.get(src_id, set())))
+            elif path.startswith("storage:"):
+                absent += 1
+        return papers, absent
 
-    def read(self) -> tuple[list[dict], dict[int | None, list[PDFIngestItem]]]:
-        """The collections ('id', 'name', 'parent_id') and the PDFs of each by its id, None for the whole library."""
+    def read(self) -> tuple[list[dict], list[tuple[PDFIngestItem, set[int]]], int]:
+        """The collections ('id', 'name', 'parent_id'), then what ``_papers`` gives."""
         with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT collectionID, collectionName, parentCollectionID "
-                "FROM collections ORDER BY collectionName"
-            ).fetchall()
-            return ([{'id': r[0], 'name': r[1], 'parent_id': r[2]} for r in rows],
-                    {collection_id: self._items(conn, collection_id) for collection_id in [None, *(r[0] for r in rows)]})
+            rows = conn.execute("SELECT collectionID, collectionName, parentCollectionID FROM collections").fetchall()
+            return [{'id': r[0], 'name': r[1], 'parent_id': r[2]} for r in rows], *self._papers(conn)
 
     def get_items(self, collection_name: str | None = None) -> list[PDFIngestItem]:
         """Get PDF items from Zotero library or a specific collection.
@@ -175,13 +177,23 @@ class ZoteroDatabase:
             List of PDFIngestItem objects with title and source.
         """
         with self._connect() as conn:
+            papers, _ = self._papers(conn)
             if not collection_name:
-                return self._items(conn)
+                return [item for item, _ in papers]
             row = conn.execute("SELECT collectionID FROM collections WHERE collectionName = ?",
                                (collection_name,)).fetchone()
             if not row:
                 raise ValueError(f"Collection '{collection_name}' not found.")
-            return self._items(conn, row[0])
+            return [item for item, collections in papers if row[0] in collections]
+
+
+def file_state(path: str) -> tuple[str, int, int]:
+    """The file as it is now: its path, time and size, both 0 if it is gone."""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return path, 0, 0
+    return path, stat.st_mtime_ns, stat.st_size
 
 
 @functools.cache
@@ -203,8 +215,7 @@ def not_indexed(items: list[PDFIngestItem], indexed: list[dict]) -> list[PDFInge
         if item.title in titles:
             continue
         try:
-            stat = os.stat(item.source.path)
-            pdf_hash = _file_hash(item.source.path, stat.st_mtime_ns, stat.st_size)
+            pdf_hash = _file_hash(*file_state(item.source.path))
         except OSError:
             pdf_hash = None  # new: indexing it tells the user why it cannot be read
         if pdf_hash in hashes:

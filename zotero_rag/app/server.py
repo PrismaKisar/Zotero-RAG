@@ -21,6 +21,7 @@ from contextlib import asynccontextmanager, nullcontext
 from dataclasses import asdict, fields, replace
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import Annotated
 
 import platformdirs
 from fastapi import FastAPI, HTTPException, UploadFile
@@ -35,9 +36,10 @@ from zotero_rag.app.chat_store import ChatStore
 from zotero_rag.ingest import arxiv
 from zotero_rag.ingest.pdf_processor import TEI_CACHE, cached_tei, grobid_is_alive
 from zotero_rag.ingest.pdf_utils import sanitize_filename
-from zotero_rag.ingest.zotero_db import ZoteroDatabase, not_indexed
+from zotero_rag.ingest.zotero_db import ZoteroDatabase, file_state, not_indexed
 from zotero_rag.models import (
     Answer,
+    PathSource,
     PDFIngestItem,
     Reference,
     UploadSource,
@@ -47,7 +49,6 @@ from zotero_rag.models import (
 )
 from zotero_rag.pipeline import ZoteroRAG
 
-WHOLE_LIBRARY = "Whole library"
 ZOTERO_DIR = os.environ.get("ZOTERO_DATA_DIR")  # None: look in the usual places
 WEB = Path(__file__).resolve().parent / "web"
 
@@ -82,8 +83,8 @@ class Titles(BaseModel):
     titles: list[str]
 
 
-class Collection(BaseModel):
-    label: str
+class ZoteroPapers(BaseModel):
+    ids: list[Annotated[str, Field(pattern=r"^(library|groups/\d+)/\w+$")]] = Field(min_length=1)
 
 
 class ArxivPapers(BaseModel):
@@ -102,7 +103,8 @@ class Highlight(BaseModel):
 
 # ponytail: one user, one pipeline, one lock; the pipeline is not thread-safe.
 LOCK = threading.Lock()
-COUNTING = threading.Lock()  # one count of Zotero at a time: the next finds the files already hashed
+COUNTING = threading.Lock()  # one comparison with Zotero at a time: the next finds the files already hashed
+FAILED: dict[tuple, str] = {}  # why each file from Zotero could not be added, until it changes or the server stops
 state = {"config": Config(), "rag": None}
 
 
@@ -140,16 +142,15 @@ def highlighted_path(answer: Answer) -> Path:
     return highlighted_dir() / f"{sanitize_filename(answer.title)}_{answer.pdf_hash[:8]}_highlighted.pdf"
 
 
-def collection_labels(collections: list[dict]) -> dict[str, int | None]:
-    """Label (the full path) -> the collection's id in Zotero."""
+def collection_paths(collections: list[dict]) -> dict[int, str]:
+    """The collection's id in Zotero -> its name after those it is in."""
     by_id = {c["id"]: c for c in collections}
 
     def path(c):
         parent = by_id.get(c["parent_id"])
         return f"{path(parent)} / {c['name']}" if parent else c["name"]
 
-    labels = {path(c): c["id"] for c in collections}
-    return {WHOLE_LIBRARY: None, **dict(sorted(labels.items()))}
+    return {c["id"]: path(c) for c in collections}
 
 
 def answer_json(index: int, answer, reference: Reference) -> dict:
@@ -188,24 +189,27 @@ def not_added(title: str, reason: str) -> str:
     return f"Not added: “{title}”: {reason.rstrip('.')}."
 
 
+def pdfs(count: int) -> str:
+    return f"{count} PDF{'' if count == 1 else 's'}"
+
+
 def index_report(upserted: UpsertResult) -> list[dict]:
     """What indexing did, as ``{level, text}`` notices."""
     report = []
     if upserted.processed_pdfs:
-        report.append({"level": "success", "text": f"Indexed {upserted.processed_pdfs} PDF(s), "
-                                                   f"{upserted.indexed_chunks} chunks."})
+        report.append({"level": "success", "text": f"Added {pdfs(upserted.processed_pdfs)}."})
     if upserted.already_indexed:
         report.append({"level": "info",
-                       "text": f"{len(upserted.already_indexed)} PDF(s) already in the library."})
+                       "text": f"{pdfs(len(upserted.already_indexed))} already in the library."})
     if upserted.title_overrides:
         report.append({"level": "info",
-                       "text": f"{len(upserted.title_overrides)} PDF(s) kept their existing title."})
+                       "text": f"{pdfs(len(upserted.title_overrides))} kept the existing title."})
     if upserted.duplicate_titles:
         report.append({"level": "warning",
                        "text": "Title already in use: " + ", ".join(upserted.duplicate_titles)})
     report += [{"level": "warning", "text": not_added(f["title"], f["error"])}
                for f in upserted.failed_pdfs]
-    return report or [{"level": "info", "text": "Nothing new to index."}]
+    return report or [{"level": "info", "text": "Nothing new to add."}]
 
 
 def stream(work, lock=LOCK) -> StreamingResponse:
@@ -256,6 +260,7 @@ def index_item(item: PDFIngestItem, progress, total: UpsertResult) -> None:
 
     A service that is down is raised instead (ConnectionError): every paper would fail.
     """
+    state_before = file_state(item.source.path) if isinstance(item.source, PathSource) else None  # from Zotero
     try:
         ingested = rag().ingest_pdfs([item])
         result = (rag().upsert_pdfs(ingested.ingested_pdfs, progress)
@@ -267,6 +272,10 @@ def index_item(item: PDFIngestItem, progress, total: UpsertResult) -> None:
         result = UpsertResult(failed_pdfs=[{"title": item.title, "error": str(e)}])
     if result.failed_pdfs:
         require_grobid()  # the pipeline reports GROBID going down as this paper's failure
+        if state_before:
+            FAILED[state_before] = result.failed_pdfs[0]["error"].rstrip(".")
+    else:
+        FAILED.pop(state_before, None)
     for f in fields(total):
         setattr(total, f.name, getattr(total, f.name) + getattr(result, f.name))
 
@@ -367,38 +376,58 @@ def clear():
             else {"level": "error", "text": "Could not clear the library."}]
 
 
-def zotero_papers() -> dict[str, list[PDFIngestItem]]:
-    """The PDFs in Zotero, by collection label."""
+def read_zotero() -> tuple[list[dict], list[tuple[PDFIngestItem, set[int]]], int]:
+    """See ``ZoteroDatabase.read``."""
     try:
         database = ZoteroDatabase(ZOTERO_DIR)
     except (ValueError, FileNotFoundError):
         raise HTTPException(404, "Zotero was not found on this computer.") from None
     try:
-        collections, papers = database.read()
+        return database.read()
     except (sqlite3.Error, OSError, ValueError):
         logging.getLogger(__name__).exception("Reading Zotero failed")
-        raise HTTPException(503, "Could not read Zotero. Close and reopen Library to try again.") from None
-    return {label: papers[collection] for label, collection in collection_labels(collections).items()}
+        raise HTTPException(503, "Could not read Zotero. Try again in a moment.") from None
 
 
-@app.get("/api/zotero/collections")
-def zotero_collections() -> dict:
-    """How many PDFs each collection has and how many are not indexed, and whether any indexed one is from Zotero."""
-    papers = zotero_papers()
+def zotero_id(item: PDFIngestItem) -> str:
+    return f"{item.reference.zotero_library}/{item.reference.zotero_key}"
+
+
+def to_add(items: list[PDFIngestItem], indexed: list[dict]) -> list[tuple[PDFIngestItem, str | None]]:
+    """The papers not indexed, newest first; at the end those that failed before, with the reason."""
+    reasons = {zotero_id(item): FAILED.get(file_state(item.source.path)) for item in items}
+    failed = lambda item: reasons[zotero_id(item)] is not None
+    # Failed ones last here too: of two PDFs of a paper, the one that can be read.
+    new = not_indexed(sorted(items, key=failed), indexed)
+    new.reverse()
+    return [(item, reasons[zotero_id(item)]) for item in sorted(new, key=failed)]
+
+
+@app.get("/api/zotero/papers")
+def zotero_papers() -> dict:
+    """The papers in Zotero that are not indexed, and the ids of the others; how many PDFs it has here and how many only elsewhere;
+    whether any indexed paper is from Zotero."""
+    collections, papers, absent = read_zotero()
+    paths = collection_paths(collections)
+    member_of = {zotero_id(item): sorted(paths[i] for i in ids) for item, ids in papers}
     with LOCK:  # not while the files are read
         indexed = rag().get_indexed_pdfs()
     with COUNTING:
-        collections = [{"label": label, "papers": len(items), "missing": len(not_indexed(items, indexed))}
-                       for label, items in papers.items()]
-    return {"in_use": any(listed["zotero_key"] for listed in indexed), "collections": collections}
+        listed = to_add([item for item, _ in papers], indexed)
+    return {"in_use": any(paper["zotero_key"] for paper in indexed), "pdfs": len(papers), "absent": absent,
+            "added": sorted(member_of.keys() - {zotero_id(item) for item, _ in listed}),
+            "papers": [{"id": zotero_id(item), "title": item.title, "cite": item.reference.cite(),
+                        "authors": item.reference.authors, "collections": member_of[zotero_id(item)], "failed": reason}
+                       for item, reason in listed]}
 
 
 @app.post("/api/index/zotero")
-def index_zotero(body: Collection):
-    papers = zotero_papers()
-    if body.label not in papers:
-        raise HTTPException(404, "That collection is no longer in Zotero.")
-    return index(lambda: not_indexed(papers[body.label], rag().get_indexed_pdfs()))
+def index_zotero(body: ZoteroPapers):
+    """Index the chosen papers. One no longer in Zotero, or indexed meanwhile, is skipped."""
+    _, papers, _ = read_zotero()
+    wanted = set(body.ids)
+    return index(lambda: [item for item, _ in to_add([item for item, _ in papers], rag().get_indexed_pdfs())
+                          if zotero_id(item) in wanted])
 
 
 @app.post("/api/index/upload")

@@ -187,22 +187,26 @@ moves it elsewhere (the Docker image sets it to a mounted volume).
 
 ### Library
 
-- With no PDFs yet, the page offers **Connect Zotero**, **Upload PDFs** and **Search arXiv**;
+- With no PDFs yet, the page offers **Add from Zotero**, **Upload PDFs** and **Search arXiv**;
   adding papers needs GROBID, which takes a minute to start
 - **Upload**: drop PDFs anywhere on the page, or use the clip next to the question box
-- **arXiv**: paste the link or id of one paper in the question box and press Enter: Glisk
+- **An arXiv link**: paste the link or id of one paper in the question box and press Enter: Glisk
   downloads its PDF and takes title, authors and year from arXiv. A question that mentions
   a link stays a question
-- **Search arXiv**: type a topic in Library's field and press the button beside it, tick the
-  papers you want and add them. Topics and paper ids are sent to arXiv only when you search
-  or add. arXiv does not endorse Glisk
-- **Zotero**: open Library and pick a collection, or the whole library: the button says how many
-  papers are not indexed yet, and indexes those alone. Zotero can stay open, and Glisk never
+- **Connectors**, in the sidebar under Library, is where papers come from: open a source, search,
+  tick and add. **Library** holds the papers you have
+- **Zotero** lists its papers that are not in your library yet, newest first: add them all, or
+  only those you tick, by collection if you like. Zotero can stay open, and Glisk never
   changes it: it reads a temporary copy of its database. Papers in the trash or without a local PDF
-  are left out. Once some papers come from Zotero, the empty page also offers the ones added since;
-  one removed from Glisk but kept in Zotero is offered again
+  are left out, and one that could not be added says why. Once some papers come from Zotero, the
+  sidebar and the empty page tell you of the ones added since; one removed from Glisk but kept in
+  Zotero is listed again
+- **arXiv**: search a topic and tick the papers you want, or paste a link. Topics and paper ids are
+  sent to arXiv only when you search or add. Thank you to arXiv for use of its open access
+  interoperability. This product was not reviewed or approved by, nor does it necessarily express or
+  reflect the policies or opinions of, arXiv.
 - **Models on this computer**, at the bottom of Library, shows the disk they take and removes them
-- Library also filters the indexed PDFs, removes the selected ones, or clears the index
+- Library also filters your PDFs, removes the selected ones, or clears them all
 - **Ask selected** limits the next questions to the PDFs ticked in Library, which is
   where retrieval stops losing answers to similar papers; the chip above the question
   box shows the limit, and its × goes back to the whole library

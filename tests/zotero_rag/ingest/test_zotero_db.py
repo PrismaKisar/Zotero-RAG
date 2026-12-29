@@ -25,6 +25,17 @@ def test_find_zotero_dir_raises_when_nothing_found(tmp_path, monkeypatch):
         ZoteroDatabase.find_zotero_dir(None)
 
 
+@pytest.mark.parametrize("given", ["mistyped", "empty"])
+def test_the_folder_given_is_never_replaced_by_another_zotero(tmp_path, monkeypatch, given):
+    (tmp_path / "Zotero").mkdir()
+    (tmp_path / "Zotero" / "zotero.sqlite").touch()
+    (tmp_path / "empty").mkdir()
+    monkeypatch.setattr("os.path.expanduser", lambda p: p.replace("~", str(tmp_path)))
+    assert ZoteroDatabase().zotero_dir == str(tmp_path / "Zotero")
+    with pytest.raises(FileNotFoundError):
+        ZoteroDatabase(str(tmp_path / given))
+
+
 def test_init_raises_when_database_missing(tmp_path):
     with pytest.raises(FileNotFoundError):
         ZoteroDatabase(str(tmp_path))
@@ -95,10 +106,10 @@ def titles(items):
 
 def test_the_collections_are_read_with_their_papers(zotero_dir):
     change(zotero_dir, "INSERT INTO collections VALUES (2, 'Empty', 1)")
-    collections, papers = ZoteroDatabase(str(zotero_dir)).read()
-    assert collections == [{"id": 2, "name": "Empty", "parent_id": 1}, {"id": 1, "name": "My Collection", "parent_id": None}]
-    assert {key: titles(items) for key, items in papers.items()} == {
-        None: ["My Paper Title"], 1: ["My Paper Title"], 2: []}
+    collections, papers, absent = ZoteroDatabase(str(zotero_dir)).read()
+    assert collections == [{"id": 1, "name": "My Collection", "parent_id": None}, {"id": 2, "name": "Empty", "parent_id": 1}]
+    assert [(item.title, ids) for item, ids in papers] == [("My Paper Title", {1})]
+    assert absent == 0
 
 
 @pytest.fixture
@@ -190,12 +201,15 @@ def test_a_damaged_or_forbidden_database_is_an_error_and_leaves_no_copy(zotero_d
 @pytest.mark.parametrize("trashed", [10, 11])  # the paper, or its PDF alone
 def test_papers_in_the_trash_are_left_out(zotero_dir, trashed):
     change(zotero_dir, f"INSERT INTO deletedItems VALUES ({trashed}, '2026-01-01')")
-    assert ZoteroDatabase(str(zotero_dir)).read()[1] == {None: [], 1: []}
+    assert ZoteroDatabase(str(zotero_dir)).read()[1:] == ([], 0)
 
 
 def test_papers_whose_file_is_not_on_this_computer_are_left_out(zotero_dir):
+    """Those Zotero keeps, and could download again, are counted."""
     (zotero_dir / "paper.pdf").unlink()
-    assert ZoteroDatabase(str(zotero_dir)).get_items() == []
+    assert ZoteroDatabase(str(zotero_dir)).read()[1:] == ([], 0)
+    change(zotero_dir, "UPDATE itemAttachments SET path = 'storage:paper.pdf'")
+    assert ZoteroDatabase(str(zotero_dir)).read()[1:] == ([], 1)
 
 
 def test_a_pdf_with_no_title_is_named_after_its_file(zotero_dir):
@@ -271,6 +285,9 @@ def test_a_group_library_item_links_into_its_group(zotero_dir):
 
 
 def test_get_items_from_collection(zotero_dir):
+    change(zotero_dir, "INSERT INTO items (itemID, key) VALUES (20, 'OUTSIDE')",
+           f"INSERT INTO itemAttachments VALUES (20, NULL, '{zotero_dir / 'paper.pdf'}', 'application/pdf')")
+    assert len(ZoteroDatabase(str(zotero_dir)).get_items()) == 2
     db = ZoteroDatabase(str(zotero_dir))
     items = db.get_items(collection_name="My Collection")
     assert len(items) == 1

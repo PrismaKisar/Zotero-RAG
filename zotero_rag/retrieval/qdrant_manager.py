@@ -288,7 +288,7 @@ class QdrantManager:
             points, next_offset = self.client.scroll(
                 collection_name=self.registry_collection,
                 scroll_filter=flt,
-                limit=128,
+                limit=10_000,
                 with_payload=["title", "pdf_hash", "reference.arxiv_id", "reference.zotero_key"],
                 with_vectors=False,
                 offset=next_offset,
