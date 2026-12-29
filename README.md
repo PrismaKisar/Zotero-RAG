@@ -47,7 +47,8 @@ A question-answering system for your uploaded PDFs or Zotero library featuring a
 │   │   ├── qa_engine.py        # Extractive QA, the delivered reader
 │   │   ├── generative_reader.py # Benchmark reader: answer + cited passages (Ollama)
 │   │   ├── hybrid_reader.py    # Benchmark reader: generative choice, extractive span
-│   │   └── highlighter.py      # PDF annotation using coordinates
+│   │   ├── highlighter.py      # PDF annotation using coordinates
+│   │   └── passage_image.py    # The cited passage as an image of the PDF
 │   └── app/                    # The ways in
 │       ├── launcher.py         # The glisk command: starts GROBID and the app
 │       ├── server.py           # Web API, serves web/index.html
@@ -170,8 +171,8 @@ moves it elsewhere (the Docker image sets it to a mounted volume).
 
 1. Type a question, e.g. "What methods are used for circuit interpretability?"
 2. Every answer cites its paper, page and section, and the link opens the PDF at
-   that page; "Passage" shows the chunk with the answer marked and the retrieval,
-   rerank and QA scores
+   that page; "Passage" shows that piece of the page, formulas included, with the
+   answer marked, its extracted text and the retrieval, rerank and QA scores
 3. Select answers, pick a colour and click "Highlight in PDF": the annotated PDFs
    appear in the chat for download, and the answers' links open them. Highlights
    accumulate in the same file across questions, so different colours can mark

@@ -3,6 +3,7 @@
 import json
 import types
 from dataclasses import replace
+from pathlib import Path
 from typing import ClassVar
 
 import pymupdf
@@ -193,7 +194,9 @@ def test_highlight_writes_one_pdf_per_paper_and_serves_it(client, tmp_path):
     link = f"/api/answers/{RUN}/0/Paper"
     assert annotations(client.get(link)) == 0
 
-    result = client.post("/api/highlight", json={"run": RUN, "answers": [0, 1], "color": "#ff0000"}).json()
+    with server.LOCK:  # held for as long as a question takes
+        result = client.post("/api/highlight",
+                             json={"run": RUN, "answers": [0, 1], "color": "#ff0000"}).json()
 
     assert result == {"files": ["Paper_aaaaaaaa_highlighted.pdf"], "failed": []}
     assert answer.color == (1, 1, 0)
@@ -205,6 +208,10 @@ def test_highlight_writes_one_pdf_per_paper_and_serves_it(client, tmp_path):
     assert client.get("/api/highlighted/..%2Fpaper.pdf").status_code == 404
     assert client.post("/api/highlight", json={"run": RUN, "answers": [5], "color": "#ff0000"}).status_code == 404
 
+    Path(source).unlink()
+    assert client.get(link).status_code == 200  # its highlighted copy is still there
+    assert client.get(f"/api/answers/{RUN}/2/Paper").status_code == 404
+
 
 def test_answers_outlive_a_restart_of_the_server(client, tmp_path):
     FakeRAG.answers = [Answer(text="42", context="it is 42", page_number=2, title="Paper",
@@ -215,6 +222,28 @@ def test_answers_outlive_a_restart_of_the_server(client, tmp_path):
     assert client.get(f"/api/answers/{run}/0/Paper").status_code == 200
     assert server.load_run(run) == FakeRAG.answers
     assert client.get("/api/answers/..%2F..%2Fx/0/Paper").status_code == 422
+
+
+def test_a_passage_is_an_image_of_the_pdf_even_while_a_question_runs(client, tmp_path):
+    path = pdf(tmp_path)
+    server.save_run(RUN, [Answer(text="42", context="42", page_number=0, title="P", pdf_hash="a",
+                                 pdf_path=path, sentence_coords=["1,10,10,50,10"]),
+                          Answer(text="42", context="42", page_number=0, title="P", pdf_hash="a",
+                                 pdf_path=str(tmp_path / "removed.pdf"), sentence_coords=["1,10,10,50,10"]),
+                          Answer(text="42", context="42", page_number=0, title="P", pdf_hash="a",
+                                 pdf_path=path)])
+    with server.LOCK:  # held for as long as a question takes
+        image = client.get(f"/api/passages/{RUN}/0")
+    assert (image.status_code, image.headers["content-type"]) == (200, "image/png")
+    for index in (1, 2, 3):  # PDF gone, no coordinates, no such answer
+        assert client.get(f"/api/passages/{RUN}/{index}").status_code == 404, index
+
+
+def test_the_page_named_is_the_answer_s_not_the_start_of_its_paragraph():
+    answer = Answer(text="42", context="it is 42", page_number=2, title="P")
+    page = lambda a: server.answer_json(0, a, Reference([], None))["page"]
+    assert page(answer) == 3
+    assert page(replace(answer, sentence_coords=["4,10,10,50,10"])) == 4
 
 
 def test_chats_are_saved_listed_newest_first_and_deleted(client):

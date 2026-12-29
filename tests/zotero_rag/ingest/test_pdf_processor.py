@@ -6,6 +6,7 @@ import pytest
 
 from zotero_rag.ingest.pdf_processor import (
     PDFProcessor,
+    cached_tei,
     grobid_is_alive,
     reference_from_tei,
     section_type,
@@ -25,6 +26,14 @@ def test_without_grobid_a_pdf_fails_with_what_to_do(processor):
     assert not grobid_is_alive(processor.grobid_url)
     with pytest.raises(ConnectionError, match="Start GROBID"):
         processor._run_grobid("paper.pdf")
+
+
+def test_a_missing_or_broken_cached_tei_is_none(tmp_path):
+    (tmp_path / "broken.tei.xml").write_text("<TEI>")
+    (tmp_path / "good.tei.xml").write_text("<TEI/>")
+    assert cached_tei(str(tmp_path), "gone") is None
+    assert cached_tei(str(tmp_path), "broken") is None
+    assert cached_tei(str(tmp_path), "good").tag == "TEI"
 
 
 def test_sections_are_named_from_their_heading():

@@ -166,6 +166,13 @@ summary svg { width: 14px; height: 14px; transition: transform .15s; }
 details[open] summary svg { transform: rotate(90deg); }
 blockquote { margin: 8px 0 0; padding: 2px 0 2px 14px; border-left: 2px solid var(--line); font-size: 14px; line-height: 1.7; color: var(--muted); white-space: pre-wrap; }
 blockquote mark { background: var(--mark); color: var(--text); border-radius: 3px; padding: 1px 1px; }
+/* The page stays white in the dark theme: inverting it would falsify figures. */
+.page { display: block; width: fit-content; max-width: calc(100% + 36px); margin: 8px -36px 0 0; padding: 6px 8px; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.page img { display: block; max-width: 100%; }
+.page.loading { width: calc(100% + 36px); height: 120px; background: var(--line); animation: pulse 1.6s ease-in-out infinite; }
+.page.loading img { visibility: hidden; }
+details .btn { margin-top: 8px; }
+details .hint { margin: 8px 0 0; }
 .scores { margin-top: 8px; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .check {
   appearance: none; margin: 0; flex: none; width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--faint); background: transparent;
@@ -272,8 +279,10 @@ footer.row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px
   .composer-wrap { padding: 0 12px 10px; }
   .welcome h1 { font-size: 24px; }
   .bubble, .chips { max-width: 90%; }
+  .page img { max-width: none; }
   .msg { gap: 10px; }
 }
+@media (prefers-color-scheme: dark) { .page:not(.loading) { filter: brightness(.88); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 </style>
 </head>
@@ -382,7 +391,10 @@ footer.row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px
     <input type="checkbox" class="check" aria-label="Select for highlighting">
     <p class="text"></p>
     <a class="source" target="_blank" rel="noopener"><span></span><svg><use href="#i-open"/></svg></a><a class="zotero" hidden>Open in Zotero</a>
-    <details><summary><svg><use href="#i-chevron"/></svg>Passage</summary><blockquote></blockquote><div class="scores"></div></details>
+    <details><summary><svg><use href="#i-chevron"/></svg>Passage</summary>
+      <a class="page loading" target="_blank" rel="noopener" hidden><img></a>
+      <p class="hint" role="status"></p><blockquote></blockquote>
+      <button class="btn small" data-view hidden></button><div class="scores"></div></details>
   </article>
 </template>
 <template id="t-actions">
@@ -545,6 +557,27 @@ function notes(report) {
   return el("ul", { className: "notes" }, ...report.map(({ level, text }) => el("li", { className: level, textContent: text })));
 }
 
+/** Opening the passage shows it as the PDF prints it, with the extracted text one click away. */
+function showsPage(card, answer, url) {
+  const page = $(".page", card), img = $("img", page), toggle = $("[data-view]", card);
+  const show = (image) => {
+    page.hidden = !image;
+    $("blockquote", card).hidden = image;
+    toggle.textContent = image ? "Show text" : "Show page";
+  };
+  page.href = $(".source", card).href;
+  img.alt = `Cited passage in ${answer.title}, page ${answer.page}. Open the PDF`;
+  img.onload = () => { page.classList.remove("loading"); toggle.hidden = false; };
+  img.onerror = () => {
+    show(false);
+    $("details .hint", card).textContent = "Page image not available. Showing the extracted text.";
+  };
+  toggle.onclick = () => show(page.hidden);
+  show(true);
+  // 2x: the server draws at 200 dpi, which halved prints the paper's text at the size of the page's own.
+  $("details", card).addEventListener("toggle", () => (img.srcset = `${url} 2x`), { once: true });
+}
+
 function answerCard(item, answer, onPick) {
   const card = $("#t-answer").content.firstElementChild.cloneNode(true);
   $(".text", card).textContent = answer.text;
@@ -558,6 +591,7 @@ function answerCard(item, answer, onPick) {
   $("blockquote", card).append(...(0 <= start && start < end && end <= context.length
     ? [context.slice(0, start), el("mark", { textContent: context.slice(start, end) }), context.slice(end)]
     : [context]));
+  if (answer.has_pdf) showsPage(card, answer, `/api/passages/${item.run}/${answer.id}`);
   const s = answer.scores;
   $(".scores", card).textContent = `Retrieval ${s.retrieval.toFixed(3)} · Rerank ${s.rerank.toFixed(3)} · QA ${s.qa.toFixed(3)}`;
   const check = $(".check", card);

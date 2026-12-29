@@ -3,6 +3,7 @@
 import logging
 import os
 import tempfile
+import threading
 from collections import defaultdict
 from collections.abc import Iterable
 
@@ -12,20 +13,25 @@ from zotero_rag.models import Answer
 
 logger = logging.getLogger(__name__)
 
+# PyMuPDF is not thread-safe, and the server answers requests in threads.
+PYMUPDF_LOCK = threading.Lock()
 
-def _boxes(sentence_coords: list[str]) -> list[tuple[int, pymupdf.Rect]]:
+Box = tuple[int, pymupdf.Rect]
+
+
+def boxes(sentence_coords: list[str]) -> list[Box]:
     """(page index, rect) of every well-formed GROBID box "page,x,y,w,h".
 
     GROBID numbers pages from 1 and separates the boxes of one sentence with ";".
     """
-    boxes = []
+    found = []
     for group in ";".join(sentence_coords).split(";"):
         try:
             page, x, y, width, height = (float(v) for v in group.split(",")[:5])
         except ValueError:
             continue
-        boxes.append((int(page) - 1, pymupdf.Rect(x, y, x + width, y + height)))
-    return boxes
+        found.append((int(page) - 1, pymupdf.Rect(x, y, x + width, y + height)))
+    return found
 
 
 def answers_by_pdf(answers: Iterable[Answer]) -> dict[str | None, list[Answer]]:
@@ -59,36 +65,37 @@ def highlight_pdf(answers: list[Answer], output_path: str) -> str | None:
         return None
 
     try:
-        source_pdf = output_path if os.path.exists(output_path) else answers[0].pdf_path
-        doc = pymupdf.open(source_pdf)
-        for answer in answers:
-            noted_pages = set()
-            for page_number, rect in _boxes(answer.sentence_coords):
-                if not 0 <= page_number < len(doc):
-                    logger.warning(f"Page {page_number} referenced in coords but PDF only has {len(doc)} pages")
-                    continue
-                page = doc[page_number]
-                highlight = page.add_highlight_annot(rect)
-                highlight.set_colors(stroke=answer.color)
-                highlight.update()
-                if page_number not in noted_pages:
-                    noted_pages.add(page_number)
-                    page.add_text_annot(rect.tl, _note(answer)).update()
+        with PYMUPDF_LOCK:
+            source_pdf = output_path if os.path.exists(output_path) else answers[0].pdf_path
+            doc = pymupdf.open(source_pdf)
+            for answer in answers:
+                noted_pages = set()
+                for page_number, rect in boxes(answer.sentence_coords):
+                    if not 0 <= page_number < len(doc):
+                        logger.warning(f"Page {page_number} referenced in coords but PDF only has {len(doc)} pages")
+                        continue
+                    page = doc[page_number]
+                    highlight = page.add_highlight_annot(rect)
+                    highlight.set_colors(stroke=answer.color)
+                    highlight.update()
+                    if page_number not in noted_pages:
+                        noted_pages.add(page_number)
+                        page.add_text_annot(rect.tl, _note(answer)).update()
 
-        # A full (non-incremental) save to a temporary file, then an atomic
-        # replace: the source may be output_path itself.
-        temp_fd, temp_path = tempfile.mkstemp(suffix='.pdf', dir=os.path.dirname(output_path))
-        os.close(temp_fd)
-        try:
-            doc.save(temp_path, deflate=True)
-            doc.close()
-            os.replace(temp_path, output_path)
-        except Exception:
-            os.remove(temp_path)
-            raise
+            # A full (non-incremental) save to a temporary file, then an atomic
+            # replace: the source may be output_path itself.
+            temp_fd, temp_path = tempfile.mkstemp(suffix='.pdf', dir=os.path.dirname(output_path))
+            os.close(temp_fd)
+            try:
+                doc.save(temp_path, deflate=True)
+                doc.close()
+                os.replace(temp_path, output_path)
+            except Exception:
+                os.remove(temp_path)
+                raise
 
-        logger.info(f"PDF highlighted and saved to {output_path}")
-        return output_path
+            logger.info(f"PDF highlighted and saved to {output_path}")
+            return output_path
 
     except Exception:
         logger.exception("Error highlighting PDF")

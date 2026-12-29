@@ -33,6 +33,24 @@ def reference_from_tei(tei_root: ET.Element) -> Reference:
     return Reference(surnames, year)
 
 
+TEI_CACHE = "tei_cache"  # its folder in the data folder
+
+
+def _tei_cache_path(tei_cache_dir: str, pdf_hash: str) -> str:
+    return os.path.join(tei_cache_dir, f"{pdf_hash}.tei.xml")
+
+
+def cached_tei(tei_cache_dir: str, pdf_hash: str) -> ET.Element | None:
+    """The PDF's TEI as GROBID left it in the cache, None if it is missing or unreadable."""
+    try:
+        return ET.parse(_tei_cache_path(tei_cache_dir, pdf_hash)).getroot()
+    except FileNotFoundError:
+        return None
+    except (OSError, ET.ParseError):
+        logger.debug("Cached TEI for %s unreadable", pdf_hash, exc_info=True)
+        return None
+
+
 # Heading keyword -> section type; the first keyword the heading contains wins.
 SECTION_KEYWORDS = {
     'abstract': 'abstract', 'introduction': 'introduction',
@@ -114,7 +132,7 @@ class PDFProcessor:
         self.grobid_client = None  # Lazy initialization only when needed
 
         self.pdf_cache_dir = os.path.join(output_base_dir, "pdf_cache")
-        self.tei_cache_dir = os.path.join(output_base_dir, "tei_cache")
+        self.tei_cache_dir = os.path.join(output_base_dir, TEI_CACHE)
         os.makedirs(self.tei_cache_dir, exist_ok=True)
 
         logger.info(f"Initialized PDFProcessor with folder: {self.tei_cache_dir}")
@@ -133,7 +151,7 @@ class PDFProcessor:
             return False
 
         cache_paths = [
-            self._tei_cache_path(pdf_hash),
+            _tei_cache_path(self.tei_cache_dir, pdf_hash),
             os.path.join(self.tei_cache_dir, f"{pdf_hash}.tei"),
         ]
 
@@ -173,9 +191,6 @@ class PDFProcessor:
                 continue
             self.remove_tei_cache(pdf_hash)
 
-    def _tei_cache_path(self, pdf_hash: str) -> str:
-        return os.path.join(self.tei_cache_dir, f"{pdf_hash}.tei.xml")
-
     def _parse_pdf(self, pdf_path: str, pdf_hash: str) -> ET.Element | None:
         """Parse a single PDF using GROBID and return TEI XML root.
 
@@ -187,20 +202,16 @@ class PDFProcessor:
             XML Element root of the TEI document, or None if parsing failed.
         """
         try:
-            cache_path = self._tei_cache_path(pdf_hash)
-
-            if os.path.exists(cache_path):
-                try:
-                    with open(cache_path, "rb") as f:
-                        return ET.fromstring(f.read())
-                except Exception:
-                    logger.debug("Cached TEI for %s unreadable, reprocessing", pdf_hash, exc_info=True)
+            cached = cached_tei(self.tei_cache_dir, pdf_hash)
+            if cached is not None:
+                return cached
 
             content = self._run_grobid(pdf_path)
             if content is None:
                 logger.warning(f"GROBID client did not produce TEI for {pdf_path}")
                 return None
             # Persist to cache for reuse
+            cache_path = _tei_cache_path(self.tei_cache_dir, pdf_hash)
             try:
                 with open(cache_path, "wb") as out_f:
                     out_f.write(content)

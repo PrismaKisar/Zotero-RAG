@@ -23,14 +23,15 @@ from pathlib import Path
 
 import platformdirs
 from fastapi import FastAPI, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from zotero_rag.answering.highlighter import answers_by_pdf, highlight_pdf
+from zotero_rag.answering.highlighter import answers_by_pdf, boxes, highlight_pdf
+from zotero_rag.answering.passage_image import passage_png
 from zotero_rag.app import model_cache
 from zotero_rag.app.chat_store import ChatStore
-from zotero_rag.ingest.pdf_processor import grobid_is_alive
+from zotero_rag.ingest.pdf_processor import TEI_CACHE, cached_tei, grobid_is_alive
 from zotero_rag.ingest.pdf_utils import sanitize_filename
 from zotero_rag.ingest.zotero_db import ZoteroDatabase
 from zotero_rag.models import Answer, Reference, from_stored
@@ -133,7 +134,9 @@ def collection_labels(collections: list[dict]) -> dict[str, str | None]:
 
 
 def answer_json(index: int, answer, reference: Reference) -> dict:
-    page = answer.page_number + 1
+    # The answer's own page: its paragraph may start on the one before.
+    cited = boxes(answer.sentence_coords)
+    page = (cited[0][0] if cited else answer.page_number) + 1
     return {
         "id": index, "text": answer.text, "context": answer.context,
         "start": answer.start_char, "end": answer.end_char,
@@ -370,12 +373,24 @@ def run_answers(run: str, indices: list[int]) -> list:
 def answer_pdf(run: str, index: int, title: str):
     """The answer's paper, with its highlights if it has any. The title only names the browser tab."""
     [answer] = run_answers(run, [index])
-    if not answer.pdf_path:
-        raise HTTPException(404, "This answer has no PDF.")
     path = highlighted_path(answer)
+    if not path.is_file():
+        path = answer.pdf_path
+    if not path or not os.path.isfile(path):
+        raise HTTPException(404, "The PDF of this answer is no longer available.")
     # no-cache: the same address serves a new file after each highlighting.
-    return FileResponse(path if path.is_file() else answer.pdf_path, media_type="application/pdf",
-                        headers={"Cache-Control": "no-cache"})
+    return FileResponse(path, media_type="application/pdf", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/passages/{run}/{index}")
+def passage(run: str, index: int):
+    """The answer's passage as an image of the PDF. Without LOCK: it must not wait for a question."""
+    [answer] = run_answers(run, [index])
+    tei = cached_tei(os.path.join(state["config"].output_base_dir, TEI_CACHE), answer.pdf_hash)
+    png = passage_png(answer.pdf_path, answer.sentence_coords, tei)
+    if png is None:
+        raise HTTPException(404, "This passage has no page image.")
+    return Response(png, media_type="image/png")
 
 
 @app.post("/api/highlight")
@@ -386,13 +401,12 @@ def highlight(body: Highlight):
 
     highlighted_dir().mkdir(parents=True, exist_ok=True)
     files, failed = [], []
-    with LOCK:
-        for group in by_pdf.values():
-            path = highlighted_path(group[0])
-            if highlight_pdf(group, str(path)):
-                files.append(path.name)
-            else:
-                failed.append(group[0].title)
+    for group in by_pdf.values():
+        path = highlighted_path(group[0])
+        if highlight_pdf(group, str(path)):
+            files.append(path.name)
+        else:
+            failed.append(group[0].title)
     return {"files": files, "failed": failed}
 
 
