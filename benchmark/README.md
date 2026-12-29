@@ -123,7 +123,8 @@ finali da cui l'held-out è tratto.
 Le metriche di retrieval richiedono che i PDF del set siano dentro Qdrant.
 `index_pdfs.py` li ingesta come sorgente cartella, bypassando Zotero, e scrive la
 mappa `{paper_id: pdf_hash}` che lo scoring usa per legare le domande ai chunk
-indicizzati. Richiede GROBID e Qdrant attivi.
+indicizzati. Richiede GROBID e Qdrant attivi (e Ollama per i lettori
+generativi): `docker compose --profile benchmark up -d grobid qdrant ollama`.
 
 ```
 python -m benchmark.datasets.index_pdfs --pdf-dir data/dev/qasper/pdfs \

@@ -14,14 +14,82 @@ A question-answering system for your uploaded PDFs or Zotero library featuring a
 - Multi-color highlighting for multiple queries
 - Web interface (FastAPI + a single HTML page) with real-time progress tracking
 
-## Requirements
+## Installation
 
-- [uv](https://docs.astral.sh/uv/getting-started/installation/), which installs the app and the Python it needs
-- macOS 15 or later, or Linux with `fontconfig` (most desktops have it); on Windows, [Docker](#with-docker)
-- About 6 GB of disk: 3.6 GB of models, the rest libraries and GROBID
-- Zotero (with local PDF storage) **OR** PDF files on your device
-- For the benchmarks only, Qdrant and Ollama: `docker compose --profile benchmark up -d qdrant ollama`
-- PyTorch with MPS/CUDA support (optional, CPU works too)
+You need:
+
+- macOS 15 or later, or Linux with `fontconfig` (most desktops have it); on Windows, use [Docker](#with-docker)
+- About 6 GB of free disk
+- Your papers: a Zotero library with local PDFs, or PDF files
+
+**1. Install git and [uv](https://docs.astral.sh/uv/)**, which brings the right Python. Skip what you already have.
+
+On macOS (wait for the window that opens to finish):
+
+```bash
+xcode-select --install
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+On Debian or Ubuntu:
+
+```bash
+sudo apt install git curl
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+**2. Open a new terminal and install Glisk.**
+
+```bash
+uv tool install git+https://github.com/PrismaKisar/Zotero-RAG.git
+```
+
+**3. Start it.**
+
+```bash
+glisk
+```
+
+If the terminal does not find `glisk`, run `uv tool update-shell` and open a new one.
+
+`glisk` starts GROBID and the app and opens the page; Ctrl+C stops both. No
+Docker and no Java to install. The first start downloads GROBID and the models, with
+no account needed; the page shows what is ready.
+
+| Command | |
+|---|---|
+| `glisk` | start the app |
+| `glisk models` | list the downloaded models and the disk they take |
+| `glisk models remove` | delete them, after asking (also in the page, under Library) |
+| `uv tool upgrade glisk` | update |
+
+From a clone of the repository, `uv run glisk` does the same, as does
+double-clicking `glisk.command` on a Mac.
+
+### Uninstalling
+
+```bash
+glisk models remove
+uv tool uninstall glisk
+```
+
+In this order: uninstalling leaves the models on disk. GROBID stays in
+`~/Library/Caches/glisk` on macOS and `~/.cache/glisk` on Linux, which can be deleted.
+Your papers, the index and the chats stay in the data folder (`glisk --help` prints
+where it is). Delete that too to remove everything; the chats and the index cannot be
+recovered.
+
+### With Docker
+
+GROBID does not run natively on Windows. There, or to keep everything in
+containers, clone the repository and run:
+
+```bash
+docker compose up
+```
+
+Then open `http://localhost:8501`. To index a Zotero library, first
+uncomment the two Zotero lines in `docker-compose.yml`; uploading PDFs needs no change.
 
 ## Project Structure
 
@@ -85,54 +153,6 @@ A question-answering system for your uploaded PDFs or Zotero library featuring a
 ├── logs/                   # app.log, rotated at 10 MB, one previous generation kept; grobid.log
 └── zotero_rag.db           # chats and the answers they highlight from (SQLite)
 ```
-
-## Installation
-
-On macOS or Linux, with uv installed:
-
-```bash
-uv tool install git+https://github.com/PrismaKisar/Zotero-RAG.git
-glisk
-```
-
-`glisk` starts GROBID and the app and opens the page; Ctrl+C stops both. No
-Docker and no Java to install. The first start downloads GROBID and the models, with
-no account needed; the page shows what is ready.
-
-| Command | |
-|---|---|
-| `glisk` | start the app |
-| `glisk models` | list the downloaded models and the disk they take |
-| `glisk models remove` | delete them, after asking (also in the page, under Library) |
-| `uv tool upgrade glisk` | update |
-
-From a clone of the repository, `uv run glisk` does the same, as does
-double-clicking `glisk.command` on a Mac.
-
-### Uninstalling
-
-```bash
-glisk models remove
-uv tool uninstall glisk
-```
-
-In this order: uninstalling leaves the models on disk. GROBID stays in
-`~/Library/Caches/glisk` on macOS and `~/.cache/glisk` on Linux, which can be deleted.
-Your papers, the index and the chats stay in the data folder (`glisk --help` prints
-where it is). Delete that too to remove everything; the chats and the index cannot be
-recovered.
-
-### With Docker
-
-GROBID does not run natively on Windows. There, or to keep everything in
-containers, clone the repository and run:
-
-```bash
-docker compose up
-```
-
-Then open `http://localhost:8501`. To index a Zotero library, first
-uncomment the two Zotero lines in `docker-compose.yml`; uploading PDFs needs no change.
 
 ## Usage
 
