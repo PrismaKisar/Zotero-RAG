@@ -180,6 +180,9 @@ def test_a_reference_fills_its_gaps_from_the_one_it_replaces():
     assert zotero.over(Reference(["FromPdf"], "2023")) == zotero  # a guess does not become curated
     assert zotero.over(arxiv) == Reference(["Lewis"], "2021", "K", "groups/7", "2005.11401v4")
     assert arxiv.over(zotero) == Reference(["Lewis"], "2020", "K", "groups/7", "2005.11401v4")
+    europepmc = Reference(["Lewis"], "2021", pmcid="PMC1")
+    assert arxiv.over(europepmc) == Reference(["Lewis"], "2020", arxiv_id="2005.11401v4", pmcid="PMC1")
+    assert europepmc.over(arxiv) == Reference(["Lewis"], "2021", arxiv_id="2005.11401v4", pmcid="PMC1")
 
 
 def test_only_a_zotero_attachment_opens_in_zotero_at_the_page():

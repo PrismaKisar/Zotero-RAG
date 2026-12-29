@@ -1,12 +1,12 @@
 # Zotero RAG Navigator
 
-A question-answering system for your uploaded PDFs, Zotero library or arXiv papers featuring a multi-stage RAG pipeline with GROBID parsing, Qdrant hybrid search, reranking, and extractive QA. Generate precise answers from your research papers with automatic highlighting.
+A question-answering system for your uploaded PDFs, Zotero library, arXiv or Europe PMC papers featuring a multi-stage RAG pipeline with GROBID parsing, Qdrant hybrid search, reranking, and extractive QA. Generate precise answers from your research papers with automatic highlighting.
 
 ## Features
 
 **3-Stage RAG Pipeline**: Qdrant Retrieval → CrossEncoder reranking → Extractive QA
 
-- **Flexible PDF sources**: PDF upload, Zotero library selection, an arXiv link or a search on arXiv
+- **Flexible PDF sources**: PDF upload, Zotero library selection, an arXiv link, or a search on arXiv or Europe PMC
 - GROBID sentence-level parsing with coordinates for precise PDF highlighting
 - Dense + Sparse retrieval with Qdrant hybrid search
 - Fixed pipeline settings, measured on benchmarks rather than tuned per question
@@ -20,7 +20,7 @@ You need:
 
 - macOS 15 or later, or Linux with `fontconfig` (most desktops have it); on Windows, use [Docker](#with-docker)
 - About 6 GB of free disk
-- Your papers: a Zotero library with local PDFs, PDF files or arXiv links
+- Your papers: a Zotero library with local PDFs, PDF files, or papers found on arXiv or Europe PMC
 
 **1. Install git and [uv](https://docs.astral.sh/uv/)**, which brings the right Python. Skip what you already have.
 
@@ -101,7 +101,7 @@ docker compose up
 ```
 
 Then open `http://localhost:8501`. To index a Zotero library, first
-uncomment the two Zotero lines in `docker-compose.yml`; PDFs and arXiv need no change.
+uncomment the two Zotero lines in `docker-compose.yml`; PDFs, arXiv and Europe PMC need no change.
 
 ## Project Structure
 
@@ -112,8 +112,10 @@ uncomment the two Zotero lines in `docker-compose.yml`; PDFs and arXiv need no c
 │   ├── settings.py             # Fixed, measured pipeline settings
 │   ├── models.py               # Data classes
 │   ├── device.py               # Compute-device selection
-│   ├── ingest/                 # From Zotero, arXiv or a folder to parsed chunks
+│   ├── ingest/                 # From Zotero, arXiv, Europe PMC or a folder to parsed chunks
 │   │   ├── arxiv.py            # Search on arXiv; a paper's metadata and PDF from its id
+│   │   ├── europepmc.py        # Search on Europe PMC; an open paper's metadata and PDF
+│   │   ├── online.py           # Requests to them: one at a time, spaced, within limits
 │   │   ├── zotero_db.py        # A Zotero library's papers, read from a copy of its database
 │   │   ├── pdf_cache_manager.py # Local PDF cache management
 │   │   ├── pdf_processor.py    # GROBID client and TEI parsing
@@ -205,6 +207,19 @@ moves it elsewhere (the Docker image sets it to a mounted volume).
   sent to arXiv only when you search or add. Thank you to arXiv for use of its open access
   interoperability. This product was not reviewed or approved by, nor does it necessarily express or
   reflect the policies or opinions of, arXiv.
+- **Europe PMC**: search medicine and biology papers by topic, tick and add. It lists only
+  open-access papers whose PDF Glisk can download. The topic is sent to Europe PMC only when you
+  search; the PDFs, and the check that they exist, are asked of PubMed Central's public archive
+- **Google Scholar, PubMed, publishers' sites**: install [Zotero](https://www.zotero.org/download/), a separate free
+  program, and its browser extension, Zotero Connector.
+  [Save the paper](https://www.zotero.org/support/adding_items_to_zotero) with the extension, and it
+  appears under Zotero in Glisk. Zotero must have its PDF, not only its details: on many sites it
+  saves the PDF too, if the page gives access to it or an open copy exists; otherwise attach the
+  file yourself
+- **Mendeley**: import your library
+  [into Zotero](https://www.zotero.org/support/kb/mendeley_import), with *File → Import →
+  Mendeley Reference Manager (online import)*. It brings only what is synced to Mendeley's servers,
+  files included; here too, papers need their PDF
 - **Models on this computer**, at the bottom of Library, shows the disk they take and removes them
 - Library also filters your PDFs, removes the selected ones, or clears them all
 - **Ask selected** limits the next questions to the PDFs ticked in Library, which is
@@ -218,7 +233,7 @@ moves it elsewhere (the Docker image sets it to a mounted volume).
    that page; "Passage" shows that piece of the page, formulas included, with the
    answer marked, its extracted text and the retrieval, rerank and QA scores
 3. "Copy" under an answer copies it with its citation: authors, year and page for papers
-   from arXiv or Zotero, title and page for the others, whose authors and year are only
+   from a connector, title and page for the others, whose authors and year are only
    read off the PDF. The page is the PDF's, not the journal's printed number
 4. Select answers, pick a colour and click "Highlight in PDF": the annotated PDFs
    appear in the chat for download, and the answers' links open them. Highlights
@@ -232,7 +247,7 @@ moves it elsewhere (the Docker image sets it to a mounted volume).
 ### Data Flow
 
 ```
-PDF Selection (PDF upload, Zotero library or arXiv)
+PDF Selection (PDF upload, Zotero library, arXiv or Europe PMC)
     ↓
 GROBID Processing (sentence segmentation + coordinates)
     ↓

@@ -33,7 +33,8 @@ from zotero_rag.answering.highlighter import answers_by_pdf, boxes, highlight_pd
 from zotero_rag.answering.passage_image import passage_png
 from zotero_rag.app import model_cache
 from zotero_rag.app.chat_store import ChatStore
-from zotero_rag.ingest import arxiv
+from zotero_rag.ingest import arxiv, europepmc
+from zotero_rag.ingest.online import Paper, SourceDown, SourceError
 from zotero_rag.ingest.pdf_processor import TEI_CACHE, cached_tei, grobid_is_alive
 from zotero_rag.ingest.pdf_utils import sanitize_filename
 from zotero_rag.ingest.zotero_db import ZoteroDatabase, file_state, not_indexed
@@ -89,6 +90,10 @@ class ZoteroPapers(BaseModel):
 
 class ArxivPapers(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=10)
+
+
+class EuropePmcPapers(BaseModel):
+    ids: list[Annotated[str, Field(pattern="^PMC[0-9]{1,12}$")]] = Field(min_length=1, max_length=10)
 
 
 class Topic(BaseModel):
@@ -447,46 +452,68 @@ def in_library(listed: str, title: str) -> dict:
             else f"Already in your library as “{listed}”."}
 
 
+def found(paper: Paper, paper_id: str) -> dict:
+    """A search result for the page."""
+    return {"id": paper_id, "title": paper.title, "cite": paper.reference.cite(), "abstract": paper.abstract}
+
+
 @app.post("/api/arxiv/search")
 def search_arxiv(body: Topic) -> dict:
     """The papers on a topic. No lock: it answers while the pipeline works."""
     total, papers = arxiv.search(body.text)
-    return {"total": total, "papers": [
-        {"id": p.reference.arxiv_id, "title": p.title, "cite": p.reference.cite(), "abstract": p.abstract}
-        for p in papers]}
+    return {"total": total, "papers": [found(p, p.reference.arxiv_id) for p in papers]}
+
+
+@app.post("/api/europepmc/search")
+def search_europepmc(body: Topic) -> dict:
+    """The open papers on a topic, as for arXiv."""
+    total, papers = europepmc.search(body.text)
+    return {"total": total, "papers": [found(p, p.reference.pmcid) for p in papers]}
 
 
 @app.post("/api/index/arxiv")
 def index_arxiv(body: ArxivPapers):
-    """Download arXiv papers and index them under arXiv's title, authors and year.
-
-    The pipeline is locked only to index: questions are answered during the downloads.
-    Once arXiv refuses or stops answering, the papers left are named and not asked for.
-    With one paper, the ``arxiv`` progress event carries its title, once it is known.
-    """
     ids = list(dict.fromkeys(arxiv.arxiv_id(text) for text in body.ids))
     if None in ids:
         raise HTTPException(422, "This is not a link to an arXiv paper.")
+    return index_online(ids, arxiv, "arxiv_id", "arXiv has no paper {}. Check the link.")
+
+
+@app.post("/api/index/europepmc")
+def index_europepmc(body: EuropePmcPapers):
+    return index_online(list(dict.fromkeys(body.ids)), europepmc, "pmcid", "Europe PMC has no open paper {}.")
+
+
+def index_online(ids: list[str], source, id_field: str, missing: str):
+    """Download papers from arXiv or Europe PMC and index them under its title, authors and year.
+
+    ``source`` is its module, ``id_field`` where a ``Reference`` keeps its ids,
+    ``missing`` what to say of an id it does not have.
+    The pipeline is locked only to index: questions are answered during the downloads.
+    Once the source refuses or stops answering, the papers left are named and not asked for.
+    With one paper, the ``lookup`` progress event carries its title, once it is known.
+    """
+    bare = arxiv.unversioned  # the others' ids have no version, and stay as they are
 
     def work(progress):
         with LOCK:
             indexed = rag().get_indexed_pdfs()
         titles = {listed["title"] for listed in indexed}
-        by_id = {arxiv.unversioned(listed["arxiv_id"]): listed["title"] for listed in indexed if listed["arxiv_id"]}
-        known = [by_id[arxiv.unversioned(i)] for i in ids if arxiv.unversioned(i) in by_id]
-        wanted = [i for i in ids if arxiv.unversioned(i) not in by_id]
+        by_id = {bare(listed[id_field]): listed["title"] for listed in indexed if listed[id_field]}
+        known = [by_id[bare(i)] for i in ids if bare(i) in by_id]
+        wanted = [i for i in ids if bare(i) not in by_id]
         papers = []
         if wanted:
             require_grobid()  # before a download that would be lost
-            papers = arxiv.lookup(wanted)
+            papers = source.lookup(wanted)
         if len(ids) == 1:
             for title in [*known, *(paper.title for paper in papers if paper)]:
-                progress("arxiv", 0, 1, title)
+                progress("lookup", 0, 1, title)
 
         total, failed, down, untried = UpsertResult(), [], False, []
         for done, (paper_id, paper) in enumerate(zip(wanted, papers, strict=True)):
             if paper is None:
-                failed.append(f"arXiv has no paper {paper_id}. Check the link.")
+                failed.append(missing.format(paper_id))
                 continue
             if paper.title in titles:
                 known.append(paper.title)
@@ -497,13 +524,13 @@ def index_arxiv(body: ArxivPapers):
             paper_progress = of_many(progress, done, len(wanted), paper.title)
             paper_progress("download", 0, 1, paper.title)
             try:
-                source = UploadSource(io.BytesIO(arxiv.download(paper.reference.arxiv_id)))
-            except arxiv.ArxivError as e:
+                pdf = UploadSource(io.BytesIO(source.download(getattr(paper.reference, id_field))))
+            except SourceError as e:
                 failed.append(not_added(paper.title, str(e)))
-                down = isinstance(e, arxiv.ArxivDown)
+                down = isinstance(e, SourceDown)
                 continue
             with LOCK:
-                index_item(PDFIngestItem(paper.title, source, paper.reference), paper_progress, total)
+                index_item(PDFIngestItem(paper.title, pdf, paper.reference), paper_progress, total)
 
         failed += [not_added(f["title"], f["error"]) for f in total.failed_pdfs]
         if untried:

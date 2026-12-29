@@ -25,11 +25,12 @@ class FakeRAG:
     def __init__(self, **config):
         self.titles = ["Paper"]
         self.arxiv_ids = {}  # title -> arXiv id
+        self.pmcids = {}  # title -> PubMed Central id
         self.zotero_keys = {}  # title -> Zotero key
         self.items = []  # what was given to index
 
     def get_indexed_pdfs(self):
-        return [{"title": t, "pdf_hash": t, "arxiv_id": self.arxiv_ids.get(t),
+        return [{"title": t, "pdf_hash": t, "arxiv_id": self.arxiv_ids.get(t), "pmcid": self.pmcids.get(t),
                  "zotero_key": self.zotero_keys.get(t)} for t in self.titles]
 
     def reference(self, pdf_hash):
@@ -64,7 +65,7 @@ class FakeRAG:
 
 from zotero_rag.app import server
 from zotero_rag.ingest import zotero_db
-from zotero_rag.ingest.arxiv import ArxivDown, ArxivError, Paper
+from zotero_rag.ingest.online import Paper, SourceDown, SourceError
 from zotero_rag.models import (
     Answer,
     IngestResult,
@@ -372,9 +373,9 @@ def arxiv(monkeypatch):
         assert not server.LOCK.locked()  # questions are answered meanwhile
         fake.downloaded.append(paper_id)
         if paper_id in fake.broken:
-            raise ArxivError("arXiv has no PDF for this paper.")
+            raise SourceError("arXiv has no PDF for this paper.")
         if paper_id in fake.refused:
-            raise ArxivDown("arXiv is refusing requests for now.")
+            raise SourceDown("arXiv is refusing requests for now.")
         return b"%PDF-1"
 
     monkeypatch.setattr(server.arxiv, "lookup", lookup)
@@ -393,7 +394,7 @@ def texts(stream):
 def test_an_arxiv_link_is_downloaded_and_indexed_under_arxiv_s_metadata(client, arxiv):
     stream = add_from_arxiv(client, "https://arxiv.org/abs/2005.11401")
     assert [(e["stage"], e["message"]) for e in stream[:-1]] == [
-        ("arxiv", "RAG"), ("download", "RAG"), ("encoding", "half")]
+        ("lookup", "RAG"), ("download", "RAG"), ("encoding", "half")]
     assert texts(stream) == [("success", "Added 1 PDF.")]
     assert (arxiv.asked, arxiv.downloaded) == ([["2005.11401"]], [RAG_ID])
     [item] = server.state["rag"].items
@@ -441,7 +442,7 @@ def test_an_arxiv_paper_already_indexed_is_not_downloaded(client, arxiv):
     rag = server.rag()
     rag.titles, rag.arxiv_ids = ["My file", "Qasper"], {"My file": RAG_ID}
     assert add_from_arxiv(client, "2005.11401v1") == [
-        {"type": "progress", "stage": "arxiv", "message": "My file", "fraction": 0.0},
+        {"type": "progress", "stage": "lookup", "message": "My file", "fraction": 0.0},
         {"type": "done", "result": [{"level": "info", "text": "Already in your library: “My file”."}]}]
     assert arxiv.asked == []
 
@@ -481,10 +482,46 @@ def test_arxiv_is_searched_even_while_the_pipeline_works(client, arxiv, monkeypa
 
 def test_a_failed_search_says_why(client, monkeypatch):
     def refused(topic):
-        raise ArxivError("arXiv is refusing requests for now.")
+        raise SourceError("arXiv is refusing requests for now.")
     monkeypatch.setattr(server.arxiv, "search", refused)
     answer = client.post("/api/arxiv/search", json={"text": "retrieval"})
     assert (answer.status_code, answer.json()) == (503, {"detail": "arXiv is refusing requests for now."})
+
+
+@pytest.fixture
+def europepmc(monkeypatch):
+    """Europe PMC with two papers; keeps the ids asked for."""
+    papers = {i: Paper(title, f"About {title}", Reference(["Sato"], "2021", pmcid=i))
+              for i, title in (("PMC1", "Sleep"), ("PMC2", "Memory"))}
+    fake = types.SimpleNamespace(asked=[], downloaded=[], papers=papers)
+    monkeypatch.setattr(server.europepmc, "lookup", lambda ids: fake.asked.append(ids) or [papers.get(i) for i in ids])
+    monkeypatch.setattr(server.europepmc, "download", lambda i: fake.downloaded.append(i) or b"%PDF-1")
+    monkeypatch.setattr(server.europepmc, "search", lambda topic: (394, list(papers.values())))
+    return fake
+
+
+def test_europe_pmc_papers_are_found_and_added_under_its_metadata(client, europepmc):
+    found = client.post("/api/europepmc/search", json={"text": "sleep"}).json()
+    assert found["total"] == 394
+    assert found["papers"][0] == {"id": "PMC1", "title": "Sleep", "cite": "Sato, 2021", "abstract": "About Sleep"}
+    stream = events(client.post("/api/index/europepmc", json={"ids": ["PMC1", "PMC2", "PMC1", "PMC3"]}))
+    assert texts(stream) == [("success", "Added 2 PDFs."), ("warning", "Europe PMC has no open paper PMC3.")]
+    assert (europepmc.asked, europepmc.downloaded) == ([["PMC1", "PMC2", "PMC3"]], ["PMC1", "PMC2"])
+    assert [(item.title, item.reference.pmcid) for item in server.state["rag"].items] == [("Sleep", "PMC1"), ("Memory", "PMC2")]
+
+
+def test_a_europe_pmc_paper_already_indexed_is_not_downloaded(client, europepmc):
+    rag = server.rag()
+    rag.titles, rag.pmcids = ["My file", "Memory"], {"My file": "PMC1"}
+    assert texts(events(client.post("/api/index/europepmc", json={"ids": ["PMC1", "PMC2"]}))) == [
+        ("info", "Already in your library: “My file”."), ("info", "Already in your library: “Memory”.")]
+    assert europepmc.downloaded == []
+
+
+@pytest.mark.parametrize("ids", [[], ["PMC1"] * 11, ["pmc1"], ["PMC1\n"], ["PMC١"], ["PMC1/../x"], ["PMC1 OR x"], ["1"]])
+def test_only_pubmed_central_ids_are_accepted(client, europepmc, ids):
+    assert client.post("/api/index/europepmc", json={"ids": ids}).status_code == 422
+    assert europepmc.asked == []
 
 
 def test_the_page_and_the_server_tell_an_arxiv_link_the_same_way():

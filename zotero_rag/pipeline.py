@@ -164,7 +164,7 @@ class ZoteroRAG:
         """Get list of indexed PDFs.
         
         Returns:
-            List of dictionaries with title, pdf_hash and arxiv_id.
+            List of dictionaries with title, pdf_hash and the paper's id in its source.
         """
         return self.qdrant_manager.list_indexed_pdfs()
 
@@ -351,7 +351,7 @@ class ZoteroRAG:
                 )
                 if not extracted_chunks:
                     raise ValueError("no text could be extracted")
-                # Zotero's and arXiv's metadata are curated; the PDF's header is
+                # A source's metadata are curated; the PDF's header is
                 # GROBID's reading of it, the best there is for an upload.
                 reference = item.reference or self.pdf_processor.extract_reference(pdf_hash)
                 # Only now: a PDF that could not be read would stay listed, and be skipped when retried.

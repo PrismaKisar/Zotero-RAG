@@ -278,7 +278,7 @@ class QdrantManager:
         """List PDFs that have been indexed in Qdrant.
         
         Returns:
-            List of dictionaries with 'title', 'pdf_hash', 'arxiv_id' and 'zotero_key' (None unless from there).
+            List of dictionaries with 'title', 'pdf_hash', 'arxiv_id', 'pmcid' and 'zotero_key' (None unless from there).
         """
         flt = qmodels.Filter(must=[self._indexed_by_this_model()])
 
@@ -289,7 +289,7 @@ class QdrantManager:
                 collection_name=self.registry_collection,
                 scroll_filter=flt,
                 limit=10_000,
-                with_payload=["title", "pdf_hash", "reference.arxiv_id", "reference.zotero_key"],
+                with_payload=["title", "pdf_hash", "reference.arxiv_id", "reference.pmcid", "reference.zotero_key"],
                 with_vectors=False,
                 offset=next_offset,
             )
@@ -300,6 +300,7 @@ class QdrantManager:
                     "title": payload.get("title", ""),
                     "pdf_hash": payload.get("pdf_hash", ""),
                     "arxiv_id": reference.get("arxiv_id"),
+                    "pmcid": reference.get("pmcid"),
                     "zotero_key": reference.get("zotero_key"),
                 })
 
