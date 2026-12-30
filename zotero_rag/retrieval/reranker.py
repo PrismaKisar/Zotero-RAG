@@ -15,6 +15,7 @@ import torch
 from sentence_transformers import CrossEncoder
 
 from zotero_rag.device import resolve_device
+from zotero_rag.model_files import is_downloaded
 from zotero_rag.models import Chunk, RerankedChunk
 from zotero_rag.retrieval.selection import rerank_floor
 
@@ -41,7 +42,8 @@ class Reranker:
         self.model_name = model_name
         self.device = resolve_device(device)
         self.batch_size = batch_size or DEFAULT_RERANK_BATCH_SIZE
-        self.model = CrossEncoder(model_name, device=self.device)
+        self.model = CrossEncoder(model_name, device=self.device,
+                                  local_files_only=is_downloaded(model_name))
         logger.info(f"Reranker initialized with model {model_name} on {self.device}")
     
     def rerank(self,

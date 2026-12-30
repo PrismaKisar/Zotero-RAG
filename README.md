@@ -115,6 +115,7 @@ uncomment the two Zotero lines in `docker-compose.yml`; PDFs, arXiv and Europe P
 │   ├── settings.py             # Fixed, measured pipeline settings
 │   ├── models.py               # Data classes
 │   ├── device.py               # Compute-device selection
+│   ├── model_files.py          # Whether a model can be loaded from the disk alone
 │   ├── ingest/                 # From Zotero, arXiv, Europe PMC or a folder to parsed chunks
 │   │   ├── arxiv.py            # Search on arXiv; a paper's metadata and PDF from its id
 │   │   ├── europepmc.py        # Search on Europe PMC; an open paper's metadata and PDF

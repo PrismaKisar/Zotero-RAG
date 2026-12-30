@@ -1,10 +1,17 @@
 """The `glisk` command, with stand-ins for Java, the GROBID download and the models."""
 
+import contextlib
 import hashlib
+import os
+import signal
+import socket
 import subprocess
 import sys
 import tarfile
+import threading
+import time
 import types
+import urllib.request
 
 import pytest
 
@@ -73,6 +80,8 @@ def launch(archive, tmp_path, monkeypatch):
     monkeypatch.setattr(launcher, "app_is_running", lambda: False)
     monkeypatch.setattr(launcher, "newer_release", lambda: None)
     monkeypatch.setattr(launcher.signal, "signal", lambda *args: None)
+    monkeypatch.setattr(launcher.os, "_exit", lambda code: None)
+    monkeypatch.setattr(launcher.atexit, "_run_exitfuncs", lambda: None)
     monkeypatch.setattr(launcher.webbrowser, "open", opened.append)
     monkeypatch.setitem(server.state, "config", server.Config(output_base_dir=str(tmp_path / "data")))
     return started, opened
@@ -83,12 +92,12 @@ def launch(archive, tmp_path, monkeypatch):
 def test_grobid_stops_with_the_app_however_it_ends(launch, monkeypatch, ending):
     started, _ = launch
 
-    def serve(*args, **kwargs):
+    def serve():
         assert started[0].poll() is None
         if ending:
             raise ending
 
-    monkeypatch.setattr(launcher.uvicorn, "run", serve)
+    monkeypatch.setattr(launcher, "serve", serve)
     try:
         launcher.run()
     except SystemExit:
@@ -96,11 +105,75 @@ def test_grobid_stops_with_the_app_however_it_ends(launch, monkeypatch, ending):
     assert started[0].poll() is not None
 
 
+STOPPING_APP = """
+import contextlib, io, sys, time
+from zotero_rag.app import launcher, server
+
+launcher.PORT = int(sys.argv[1])
+launcher.app_is_running = lambda: False
+launcher.newer_release = lambda: None
+launcher.open_page_when_ready = lambda: None
+launcher.start_grobid = lambda logs: None
+launcher.model_cache.downloaded = list
+
+@server.app.get("/api/test/{work}")
+def work(work: str):
+    with contextlib.redirect_stdout(io.StringIO()), server.SAVING if work == "saving" else server.LOCK:
+        launcher.tell("working")
+        time.sleep(3 if work == "saving" else 60)
+        launcher.tell("work done")
+
+server.app.router.routes.insert(0, server.app.router.routes.pop())
+launcher.run()
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="sends POSIX signals")
+@pytest.mark.parametrize("work,signals,finished", [
+    ("loading", ["SIGINT"], False), ("loading", ["SIGTERM"], False), ("loading", ["SIGHUP"], False),
+    ("saving", ["SIGINT"], True), ("saving", ["SIGINT", "SIGINT"], False)])
+def test_stopping_waits_only_for_what_is_being_saved(tmp_path, work, signals, finished):
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    app = subprocess.Popen([sys.executable, "-c", STOPPING_APP, str(port)], stdout=subprocess.PIPE, text=True,
+                           env={**os.environ, "OUTPUT_DIR": str(tmp_path)})
+    deadline = threading.Timer(40, app.kill)  # a line that never comes fails the test instead of blocking it
+    deadline.start()
+    try:
+        def ask():
+            with contextlib.suppress(OSError):
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/api/test/{work}")
+
+        def wait_for(text):
+            while text not in (line := app.stdout.readline()):
+                assert line, f"ended before saying {text!r}"
+
+        wait_for("Starting on")
+        while app.poll() is None:
+            with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", port)):
+                break
+            time.sleep(0.05)
+        threading.Thread(target=ask, daemon=True).start()
+        wait_for("working")
+        app.send_signal(getattr(signal, signals[0]))
+        for name in signals[1:]:
+            wait_for("Finishing what is being saved")
+            app.send_signal(getattr(signal, name))
+        out, _ = app.communicate(timeout=20)
+    finally:
+        deadline.cancel()
+        app.kill()
+    assert app.returncode == 0
+    assert ("work done" in out) is finished
+    assert len(signals) > 1 or "Stopping" in out
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="GROBID does not run natively there")
 @pytest.mark.parametrize("role,shown", [("Search", False), ("Ranking", True)])
 def test_the_terms_are_shown_until_the_search_model_is_here(launch, monkeypatch, capsys, role, shown):
     monkeypatch.setattr(model_cache, "downloaded", lambda: [{"name": "org/m", "role": role, "size": 1}])
-    monkeypatch.setattr(launcher.uvicorn, "run", lambda *args, **kwargs: None)
+    monkeypatch.setattr(launcher, "serve", lambda: None)
     launcher.run()
     assert ("ai.google.dev/gemma/terms" in capsys.readouterr().out) is shown
 
@@ -119,7 +192,7 @@ def test_a_grobid_download_cut_short_says_so(launch, monkeypatch):
 def test_a_second_start_only_opens_the_page(launch, monkeypatch):
     started, opened = launch
     monkeypatch.setattr(launcher, "app_is_running", lambda: True)
-    monkeypatch.setattr(launcher.uvicorn, "run", lambda *args, **kwargs: pytest.fail("already running"))
+    monkeypatch.setattr(launcher, "serve", lambda: pytest.fail("already running"))
     launcher.run()
     assert (started, opened) == ([], [launcher.APP_URL])
 
@@ -182,7 +255,7 @@ def test_the_update_notice(github, monkeypatch, tmp_path, capsys, clone, command
 @pytest.mark.skipif(sys.platform == "win32", reason="GROBID does not run natively there")
 def test_the_update_notice_comes_before_the_app_starts(launch, monkeypatch, capsys):
     monkeypatch.setattr(launcher, "newer_release", lambda: "99.0.0")
-    monkeypatch.setattr(launcher.uvicorn, "run", lambda *args, **kwargs: None)
+    monkeypatch.setattr(launcher, "serve", lambda: None)
     launcher.run()
     out = capsys.readouterr().out
     assert out.index("99.0.0 is available") < out.index("Starting on")

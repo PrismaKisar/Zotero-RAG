@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+import threading
 import time
 import types
 from concurrent.futures import ThreadPoolExecutor
@@ -221,6 +222,14 @@ def test_a_service_going_down_stops_the_run(client):
     FakeRAG.outcomes = {"a": ConnectionError("Qdrant down")}
     assert upload(client, "a", "b")[-1] == {"type": "error", "message": "Qdrant down"}
     assert [item.title for item in server.state["rag"].items] == ["a"]
+
+
+def test_no_paper_is_started_once_glisk_is_stopping(client, monkeypatch):
+    monkeypatch.setattr(server, "STOPPING", threading.Event())
+    client.get("/api/library")
+    server.STOPPING.set()
+    assert upload(client, "a", "b")[-1] == {"type": "error", "message": "Glisk is stopping."}
+    assert not server.state["rag"].items
 
 
 def test_grobid_going_down_stops_the_run(client, monkeypatch):

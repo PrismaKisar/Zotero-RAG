@@ -10,6 +10,7 @@ import torch
 from transformers import AutoModelForQuestionAnswering, AutoTokenizer
 
 from zotero_rag.device import resolve_device
+from zotero_rag.model_files import is_downloaded
 from zotero_rag.models import YELLOW, Answer, RerankedChunk
 
 logger = logging.getLogger(__name__)
@@ -136,15 +137,18 @@ class QAEngine:
         try:
             logger.info(f"Loading QA Model: {self.model_name}...")
             
+            local = is_downloaded(self.model_name)
+
             # Load Tokenizer
-            self.tokenizer = AutoTokenizer.from_pretrained(self.model_name, use_fast=True)
+            self.tokenizer = AutoTokenizer.from_pretrained(self.model_name, use_fast=True, local_files_only=local)
             
             # Half precision where the accelerator supports it: bfloat16 on CUDA,
             # float16 on MPS (which has no bfloat16 path). CPU stays float32.
             dtype = {"cuda": torch.bfloat16, "mps": torch.float16}.get(self.device, torch.float32)
             self.model = AutoModelForQuestionAnswering.from_pretrained(
                 self.model_name,
-                dtype=dtype
+                dtype=dtype,
+                local_files_only=local,
             ).to(self.device)
 
             # ponytail: only compile on CUDA. inductor needs a C++ compiler (g++) and

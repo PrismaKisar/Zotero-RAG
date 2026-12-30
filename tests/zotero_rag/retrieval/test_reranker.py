@@ -21,9 +21,10 @@ from zotero_rag.models import Chunk
 class FakeCrossEncoder:
     """Returns queued probabilities and records the batch sizes it was called with."""
 
-    def __init__(self, model_name, device=None):
+    def __init__(self, model_name, device=None, local_files_only=False):
         self.model_name = model_name
         self.device = device
+        self.local_files_only = local_files_only
         self.probabilities = []
         self.batch_sizes = []
 
@@ -37,6 +38,13 @@ class FakeCrossEncoder:
 def reranker(monkeypatch):
     monkeypatch.setattr(rr, "CrossEncoder", FakeCrossEncoder)
     return rr.Reranker(device="cpu")
+
+
+@pytest.mark.parametrize("downloaded", [True, False])
+def test_the_network_is_left_alone_once_the_model_is_here(monkeypatch, downloaded):
+    monkeypatch.setattr(rr, "CrossEncoder", FakeCrossEncoder)
+    monkeypatch.setattr(rr, "is_downloaded", lambda model_name: downloaded)
+    assert rr.Reranker(device="cpu").model.local_files_only is downloaded
 
 
 def candidates(count):

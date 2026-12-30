@@ -110,6 +110,8 @@ class Highlight(BaseModel):
 
 # ponytail: one user, one pipeline, one lock; the pipeline is not thread-safe.
 LOCK = threading.Lock()
+SAVING = threading.Lock()  # held while the library changes; taken after LOCK, never before
+STOPPING = threading.Event()  # no paper is started any more
 COUNTING = threading.Lock()  # one comparison with Zotero at a time: the next finds the files already hashed
 FAILED: dict[tuple, str] = {}  # why each file from Zotero could not be added, until it changes or the server stops
 state = {"config": Config(), "rag": None}
@@ -266,7 +268,15 @@ def index_item(item: PDFIngestItem, progress, total: UpsertResult) -> None:
     """Index one paper and add the outcome to ``total``, a failure too: the others go on.
 
     A service that is down is raised instead (ConnectionError): every paper would fail.
+    So is Glisk stopping.
     """
+    with SAVING:
+        if STOPPING.is_set():
+            raise ConnectionError("Glisk is stopping.")
+        _index_item(item, progress, total)
+
+
+def _index_item(item: PDFIngestItem, progress, total: UpsertResult) -> None:
     state_before = file_state(item.source.path) if isinstance(item.source, PathSource) else None  # from Zotero
     try:
         ingested = rag().ingest_pdfs([item])
@@ -358,7 +368,7 @@ def models() -> list[dict]:
 
 @app.delete("/api/models")
 def remove_models() -> dict[str, int]:
-    with LOCK:  # not while they are being downloaded
+    with LOCK, SAVING:  # not while they are being downloaded
         return {"freed": model_cache.remove()}
 
 
@@ -372,14 +382,14 @@ def library():
 
 @app.post("/api/library/remove")
 def remove(body: Titles):
-    with LOCK:
+    with LOCK, SAVING:
         return [{"level": "success", "text": f"Removed {title}."} if rag().delete_pdf_by_title(title)
                 else {"level": "error", "text": f"Could not remove {title}."} for title in body.titles]
 
 
 @app.delete("/api/library")
 def clear():
-    with LOCK:
+    with LOCK, SAVING:
         cleared = rag().clear_index()
     return [{"level": "success", "text": "Library cleared."} if cleared
             else {"level": "error", "text": "Could not clear the library."}]

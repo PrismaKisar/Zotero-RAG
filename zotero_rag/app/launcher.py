@@ -11,6 +11,8 @@ answering at GROBID_URL, in Docker for instance, is used as it is.
 """
 
 import argparse
+import atexit
+import contextlib
 import hashlib
 import os
 import shutil
@@ -116,7 +118,9 @@ def start_grobid(logs: Path) -> subprocess.Popen | None:
         sys.exit(f"GROBID could not be downloaded: {error}")
     logs.mkdir(parents=True, exist_ok=True)
     with (logs / "grobid.log").open("wb") as log:
-        return subprocess.Popen([jdk4py.JAVA, "@grobid.args"], cwd=home, stdout=log, stderr=log)
+        # Its own session: Ctrl+C in the terminal must not reach it while a paper is being added.
+        return subprocess.Popen([jdk4py.JAVA, "@grobid.args"], cwd=home, stdout=log, stderr=log,
+                                start_new_session=True)
 
 
 def open_page_when_ready() -> None:
@@ -127,14 +131,55 @@ def open_page_when_ready() -> None:
         time.sleep(0.5)
 
 
+def tell(text: str) -> None:
+    """Print to the terminal itself: reading a PDF redirects ``sys.stdout``. A closed one is no error."""
+    with contextlib.suppress(OSError):
+        print(text, file=sys.__stdout__, flush=True)
+
+
+def serve() -> None:
+    """Serve the app until Ctrl+C; returns without waiting for models loading or an answer.
+
+    uvicorn would wait for both, so it runs in a thread that is left behind: the
+    caller ends the process with ``os._exit``. Only what is being saved is waited for.
+    """
+    app = uvicorn.Server(uvicorn.Config(server.app, port=PORT, log_level="warning"))
+    ended = threading.Event()  # not Thread.join: a Ctrl+C during it can mark a running thread as ended
+
+    def serving():
+        try:
+            app.run()
+        finally:
+            ended.set()
+
+    threading.Thread(target=serving, daemon=True).start()
+    try:
+        while not ended.wait(0.5):  # on Windows, Ctrl+C is not seen during a wait without a timeout
+            pass
+    finally:
+        if not ended.is_set():
+            app.should_exit = True
+            tell("\nStopping…")
+            ended.wait(1)  # what is quick, such as saving a chat, ends normally
+            server.STOPPING.set()
+            if not server.SAVING.acquire(blocking=False):  # kept: nothing else may start
+                tell("Finishing what is being saved. Press Ctrl+C again to stop now.")
+                server.SAVING.acquire()
+    if not app.started:
+        sys.exit(1)  # uvicorn has said why
+
+
 def run() -> None:
     if app_is_running():
         print(f"Already running on {APP_URL}")
         webbrowser.open(APP_URL)
         return
     print_update_notice()
-    # uvicorn hands SIGTERM back once it has shut down; as an exit, it reaches the finally below.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    # A kill or a closed terminal stops the app, and GROBID with it, as Ctrl+C does.
+    # SIGINT too: a shell has the programs in the background ignore it.
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):  # Windows has no SIGHUP
+            signal.signal(getattr(signal, name), signal.default_int_handler)
     grobid = start_grobid(Path(server.state["config"].output_base_dir, "logs"))
     try:
         threading.Thread(target=open_page_when_ready, daemon=True).start()
@@ -142,13 +187,16 @@ def run() -> None:
             print("The search model, EmbeddingGemma, is provided under and subject to the Gemma Terms of Use: "
                   "https://ai.google.dev/gemma/terms")
         print(f"Starting on {APP_URL}. Press Ctrl+C to stop.", flush=True)
-        uvicorn.run(server.app, port=PORT, log_level="warning")
+        serve()
     except KeyboardInterrupt:
         pass
     finally:
         if grobid:
             grobid.terminate()
             grobid.wait()
+    # A normal exit would also wait for the threads still loading models or answering.
+    atexit._run_exitfuncs()
+    os._exit(0)
 
 
 def list_models() -> bool:
