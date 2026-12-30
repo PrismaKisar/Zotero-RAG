@@ -67,7 +67,7 @@ double-clicking `glisk.command` on a Mac.
 
 ### Updating
 
-Stop Glisk with Ctrl+C, then:
+When a new version is out, `glisk` says so in the terminal as it starts. Stop Glisk with Ctrl+C, then:
 
 ```bash
 uv tool upgrade glisk
@@ -77,6 +77,9 @@ glisk
 Your papers, index and chats stay. What changed is in the
 [releases](https://github.com/PrismaKisar/Zotero-RAG/releases). From a clone, run `git pull`
 instead; with Docker, `git pull` and then `docker compose up --build`.
+
+To know, Glisk asks GitHub for the latest release at each start, sending nothing about you or your
+papers. To turn this off, set `GLISK_NO_UPDATE_CHECK=1`. In Docker there is no such check.
 
 ### Uninstalling
 

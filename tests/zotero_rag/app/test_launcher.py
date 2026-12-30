@@ -71,6 +71,7 @@ def launch(archive, tmp_path, monkeypatch):
     monkeypatch.setattr(model_cache, "downloaded", list)
     monkeypatch.setattr(launcher, "open_page_when_ready", lambda: None)
     monkeypatch.setattr(launcher, "app_is_running", lambda: False)
+    monkeypatch.setattr(launcher, "newer_release", lambda: None)
     monkeypatch.setattr(launcher.signal, "signal", lambda *args: None)
     monkeypatch.setattr(launcher.webbrowser, "open", opened.append)
     monkeypatch.setitem(server.state, "config", server.Config(output_base_dir=str(tmp_path / "data")))
@@ -127,6 +128,64 @@ def test_a_second_start_only_opens_the_page(launch, monkeypatch):
 def test_another_program_on_the_port_is_not_the_app(monkeypatch, answer, ours):
     monkeypatch.setattr(launcher.requests, "get", lambda *a, **k: types.SimpleNamespace(json=lambda: answer))
     assert launcher.app_is_running() is ours
+
+
+@pytest.fixture
+def github(monkeypatch):
+    """This is version 0.9.0; returns a function setting what GitHub answers."""
+    monkeypatch.delenv("GLISK_NO_UPDATE_CHECK", raising=False)
+    monkeypatch.setattr(launcher, "version", lambda name: "0.9.0")
+
+    def answers(answer):
+        monkeypatch.setattr(launcher.requests, "get", lambda *a, **k: types.SimpleNamespace(json=lambda: answer))
+
+    return answers
+
+
+@pytest.mark.parametrize("answer,newer", [
+    ({"tag_name": "v0.10.0"}, "0.10.0"), ({"tag_name": "v0.9.0"}, None), ({"tag_name": "v0.8.5"}, None),
+    ({"tag_name": "grobid-0.9.0"}, None), ({"tag_name": None}, None), ({"message": "rate limit"}, None), ([], None)])
+def test_only_a_newer_release_is_reported(github, answer, newer):
+    github(answer)
+    assert launcher.newer_release() == newer
+
+
+def test_offline_there_is_no_update_and_no_error(github, monkeypatch):
+    def offline(*args, **kwargs):
+        raise launcher.requests.ConnectionError
+
+    monkeypatch.setattr(launcher.requests, "get", offline)
+    assert launcher.newer_release() is None
+
+
+def test_the_update_check_can_be_turned_off(github, monkeypatch):
+    monkeypatch.setenv("GLISK_NO_UPDATE_CHECK", "1")
+    monkeypatch.setattr(launcher.requests, "get", lambda *a, **k: pytest.fail("must not ask"))
+    assert launcher.newer_release() is None
+
+
+@pytest.mark.parametrize("clone,command", [(True, "git pull"), (False, "uv tool upgrade glisk")])
+@pytest.mark.parametrize("terminal,no_color,green", [(True, "", True), (True, "1", False), (False, "", False)])
+def test_the_update_notice(github, monkeypatch, tmp_path, capsys, clone, command, terminal, no_color, green):
+    github({"tag_name": "v0.10.0"})
+    monkeypatch.setattr(launcher, "__file__", str(tmp_path / "zotero_rag" / "app" / "launcher.py"))
+    if clone:
+        (tmp_path / ".git").mkdir()
+    monkeypatch.setattr(launcher.sys.stdout, "isatty", lambda: terminal, raising=False)
+    monkeypatch.setenv("NO_COLOR", no_color)
+    launcher.print_update_notice()
+    out = capsys.readouterr().out
+    assert "Glisk 0.10.0 is available (you have 0.9.0)" in out and f"run: {command}" in out
+    assert ("\033[1;32m" in out) is green
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="GROBID does not run natively there")
+def test_the_update_notice_comes_before_the_app_starts(launch, monkeypatch, capsys):
+    monkeypatch.setattr(launcher, "newer_release", lambda: "99.0.0")
+    monkeypatch.setattr(launcher.uvicorn, "run", lambda *args, **kwargs: None)
+    launcher.run()
+    out = capsys.readouterr().out
+    assert out.index("99.0.0 is available") < out.index("Starting on")
 
 
 @pytest.fixture

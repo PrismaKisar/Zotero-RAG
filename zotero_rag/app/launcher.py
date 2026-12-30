@@ -12,6 +12,7 @@ answering at GROBID_URL, in Docker for instance, is used as it is.
 
 import argparse
 import hashlib
+import os
 import shutil
 import signal
 import subprocess
@@ -22,6 +23,7 @@ import threading
 import time
 import urllib.request
 import webbrowser
+from importlib.metadata import version
 from pathlib import Path
 
 import jdk4py
@@ -37,6 +39,7 @@ APP_URL = f"http://localhost:{PORT}"
 GROBID = "grobid-0.9.0"
 GROBID_ARCHIVE = f"https://github.com/PrismaKisar/Zotero-RAG/releases/download/{GROBID}/{GROBID}-crf-2.tar.xz"
 GROBID_SHA256 = "c086b0ef145e192c02e89723243530bcbc0721f209625c62620d71dc13a12a93"
+LATEST_RELEASE = "https://api.github.com/repos/PrismaKisar/Zotero-RAG/releases/latest"
 # Not the data folder: GROBID dies on a path with a space, as in macOS's "Application Support".
 GROBID_FOLDER = Path(platformdirs.user_cache_dir("glisk", appauthor=False))
 
@@ -47,6 +50,31 @@ def app_is_running() -> bool:
         return "grobid" in requests.get(f"{APP_URL}/api/status", timeout=10).json()
     except (requests.RequestException, ValueError, TypeError):
         return False
+
+
+def newer_release() -> str | None:
+    """The latest release's version if it is newer than this one; None also when GitHub does not answer."""
+    if os.environ.get("GLISK_NO_UPDATE_CHECK"):
+        return None
+    try:
+        latest = requests.get(LATEST_RELEASE, timeout=2).json()["tag_name"].removeprefix("v")
+        newer = [int(part) for part in latest.split(".")] > [int(part) for part in version("glisk").split(".")]
+    except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
+        return None
+    return latest if newer else None
+
+
+def print_update_notice() -> None:
+    latest = newer_release()
+    if not latest:
+        return
+    from_a_clone = Path(__file__).parents[2].joinpath(".git").exists()
+    command = "git pull" if from_a_clone else "uv tool upgrade glisk"
+    notice = (f"Glisk {latest} is available (you have {version('glisk')}).\n"
+              f"To update, press Ctrl+C and run: {command}")
+    if sys.stdout.isatty() and not os.environ.get("NO_COLOR"):
+        notice = f"\033[1;32m{notice}\033[0m"
+    print(f"{notice}\n", flush=True)
 
 
 def install_grobid(folder: Path) -> Path:
@@ -104,6 +132,7 @@ def run() -> None:
         print(f"Already running on {APP_URL}")
         webbrowser.open(APP_URL)
         return
+    print_update_notice()
     # uvicorn hands SIGTERM back once it has shut down; as an exit, it reaches the finally below.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     grobid = start_grobid(Path(server.state["config"].output_base_dir, "logs"))
