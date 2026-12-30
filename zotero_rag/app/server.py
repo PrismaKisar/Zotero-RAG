@@ -304,16 +304,18 @@ LOG_HANDLERS = ("zotero-rag-file", "zotero-rag-console")
 
 def configure_logging(folder: Path) -> None:
     """The app's log in its data folder (up to 10 MB, then one previous
-    generation) and in the terminal. Replaces its own handlers, so a second
-    start in one process does not write every line twice."""
+    generation); the terminal gets only warnings and errors. Replaces the terminal
+    handlers already there: ours from an earlier start, and the one the GROBID
+    client adds when imported, which shows everything."""
     folder.mkdir(parents=True, exist_ok=True)
     root = logging.getLogger()
-    for old in [h for h in root.handlers if h.get_name() in LOG_HANDLERS]:
+    for old in [h for h in root.handlers if h.get_name() in LOG_HANDLERS or type(h) is logging.StreamHandler]:
         root.removeHandler(old)
         old.close()
     file = RotatingFileHandler(folder / "app.log", maxBytes=10_000_000, backupCount=1,
                                encoding="utf-8")
     console = logging.StreamHandler()
+    console.setLevel(logging.WARNING)
     for name, handler in zip(LOG_HANDLERS, (file, console), strict=True):
         handler.set_name(name)
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))

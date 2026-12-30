@@ -635,11 +635,12 @@ def test_answers_cite_their_paper_and_open_it_in_zotero(client, tmp_path):
         ("Vaswani, 2017", True, None)]
 
 
-def test_the_log_rotates_in_the_data_folder_and_reaches_the_terminal(tmp_path):
+def test_the_log_rotates_in_the_data_folder_and_only_warnings_reach_the_terminal(tmp_path, capsys):
     import logging
     from logging.handlers import RotatingFileHandler
 
     root = logging.getLogger()
+    root.addHandler(logging.StreamHandler())  # as the GROBID client does when imported
     server.configure_logging(tmp_path / "logs")
     server.configure_logging(tmp_path / "logs")  # a second start in the same process
     ours = [h for h in root.handlers if h.get_name() in server.LOG_HANDLERS]
@@ -647,8 +648,11 @@ def test_the_log_rotates_in_the_data_folder_and_reaches_the_terminal(tmp_path):
         assert sorted(h.get_name() for h in ours) == sorted(server.LOG_HANDLERS)
         [file] = [h for h in ours if isinstance(h, RotatingFileHandler)]
         logging.getLogger("pipeline").info("indexed 3 PDFs")
+        logging.getLogger("pipeline").warning("GROBID is slow")
         file.flush()
-        assert "indexed 3 PDFs" in (tmp_path / "logs" / "app.log").read_text()
+        log, terminal = (tmp_path / "logs" / "app.log").read_text(), capsys.readouterr().err
+        assert "indexed 3 PDFs" in log and "GROBID is slow" in log
+        assert "indexed 3 PDFs" not in terminal and terminal.count("GROBID is slow") == 1
         assert (file.maxBytes, file.backupCount) == (10_000_000, 1)
     finally:
         for handler in ours:

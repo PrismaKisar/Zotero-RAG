@@ -1,5 +1,7 @@
 """PDF processing using GROBID service."""
 
+import contextlib
+import io
 import logging
 import os
 import shutil
@@ -246,15 +248,17 @@ class PDFProcessor:
                 base = os.path.basename(pdf_path)
                 shutil.copy2(pdf_path, os.path.join(in_dir, base))
 
-                # Process with sentence segmentation and coordinates
-                self.grobid_client.process(
-                    service="processFulltextDocument",
-                    input_path=in_dir,
-                    output=out_dir,
-                    n=1,
-                    tei_coordinates=True,
-                    segment_sentences=True
-                )
+                # Process with sentence segmentation and coordinates. The client prints
+                # a summary of every run; its errors go to stderr, which stays.
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.grobid_client.process(
+                        service="processFulltextDocument",
+                        input_path=in_dir,
+                        output=out_dir,
+                        n=1,
+                        tei_coordinates=True,
+                        segment_sentences=True
+                    )
 
                 tei_path = os.path.join(out_dir, os.path.splitext(base)[0] + ".tei.xml")
                 if not os.path.exists(tei_path):

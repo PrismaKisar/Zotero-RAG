@@ -103,7 +103,7 @@ class EmbeddingManager:
         for i in range(0, len(all_texts), self.encode_batch_size):
             batch = all_texts[i : i + self.encode_batch_size]
             dense_embeddings_list.append(
-                self.dense_model.encode_document(batch, batch_size=len(batch)))
+                self.dense_model.encode_document(batch, batch_size=len(batch), show_progress_bar=False))
             sparse_embeddings_list.extend(_sparse(res) for res in self.sparse_model.embed(batch))
 
             processed = i + len(batch)
@@ -125,6 +125,6 @@ class EmbeddingManager:
             Dictionary with 'dense' and 'sparse' keys containing the respective embeddings.
         """
         return {
-            "dense": self.dense_model.encode_query(query).tolist(),
+            "dense": self.dense_model.encode_query(query, show_progress_bar=False).tolist(),
             "sparse": _sparse(next(iter(self.sparse_model.embed([query])))),
         }

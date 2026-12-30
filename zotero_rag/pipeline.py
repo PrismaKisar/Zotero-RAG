@@ -36,6 +36,9 @@ from zotero_rag.retrieval.reranker import DEFAULT_RERANKER_MODEL, Reranker
 from zotero_rag.settings import resolve
 
 warnings.filterwarnings('ignore', message='.*position_ids.*')
+# Said of the embedded index at every start; nothing to act on.
+warnings.filterwarnings('ignore', message='Payload indexes have no effect in the local Qdrant')
+warnings.filterwarnings('ignore', message='Local mode performs exact')
 
 # Handlers and levels are the entry point's to set (server.py, run_from_config.py):
 # a library module that adds its own writes a second copy of every line.

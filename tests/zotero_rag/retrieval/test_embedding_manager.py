@@ -27,11 +27,11 @@ class FakeDense:
     def get_embedding_dimension(self):
         return DIM
 
-    def encode_document(self, texts, batch_size=32):
+    def encode_document(self, texts, batch_size=32, show_progress_bar=None):
         self.calls.append(("document", len(texts)))
         return np.zeros((len(texts), DIM), dtype=np.float32)
 
-    def encode_query(self, text):
+    def encode_query(self, text, show_progress_bar=None):
         self.calls.append(("query", 1))
         return np.zeros(DIM, dtype=np.float32)
 
