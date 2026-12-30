@@ -139,6 +139,7 @@ uncomment the two Zotero lines in `docker-compose.yml`; PDFs, arXiv and Europe P
 │       ├── server.py           # Web API, serves web/index.html
 │       ├── model_cache.py      # Size and removal of the downloaded models
 │       ├── chat_store.py       # Chats and answers in SQLite
+│       ├── chat_title.py       # A chat's name, from its first question
 │       ├── run_from_config.py  # Programmatic YAML config runner
 │       └── web/                # Chat-style page (HTML, CSS, JS; no build step), favicon, brand/ logos
 │

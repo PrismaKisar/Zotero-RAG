@@ -785,11 +785,15 @@ function renderThread() {
   scrollDown();
 }
 
+/** Add an item to the chat. The first question names it, unless the user has renamed it. */
 function record(item, title) {
+  $("#history input")?.blur();  // a name being typed is saved first
   if (!current) {
     current = { id: Date.now().toString(36), title, items: [] };
     chats.unshift(current);
-  }
+    if (item.kind === "index") item.named = title;  // a name to replace, kept with the chat
+  } else if (item.kind === "ask" && current.items[0].named === current.title
+             && !current.items.some(({ kind }) => kind === "ask")) current.title = title;
   current.items.push(item);
   save(current);
   $("#chat-title").textContent = current.title;
@@ -940,9 +944,9 @@ $("#composer").onsubmit = (event) => {
   question.oninput();
   const titles = [...scope];
   exchange(asked(text, titles), titles.length ? "Searching the chosen PDFs" : "Searching your library", async (body, update) => {
-    const { run, answers } = await stream("/api/ask", { question: text, titles }, update);
+    const { run, title, answers } = await stream("/api/ask", { question: text, titles }, update);
     const item = { kind: "ask", question: text, run, answers, ...(titles.length && { scope: titles }) };
-    record(item, text);
+    record(item, title);
     answersView(item, body);
   });
 };

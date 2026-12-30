@@ -33,6 +33,7 @@ from zotero_rag.answering.highlighter import answers_by_pdf, boxes, highlight_pd
 from zotero_rag.answering.passage_image import passage_png
 from zotero_rag.app import model_cache
 from zotero_rag.app.chat_store import ChatStore
+from zotero_rag.app.chat_title import chat_title
 from zotero_rag.ingest import arxiv, europepmc
 from zotero_rag.ingest.online import Paper, SourceDown, SourceError
 from zotero_rag.ingest.pdf_processor import TEI_CACHE, cached_tei, grobid_is_alive
@@ -555,8 +556,8 @@ def ask(body: Question):
         run = uuid.uuid4().hex
         save_run(run, answers)
         references = {h: rag().reference(h) for h in {a.pdf_hash for a in answers}}
-        return {"run": run, "answers": [answer_json(i, a, references[a.pdf_hash])
-                                        for i, a in enumerate(answers)]}
+        return {"run": run, "title": chat_title(body.question), "answers": [
+            answer_json(i, a, references[a.pdf_hash]) for i, a in enumerate(answers)]}
     return stream(work)
 
 

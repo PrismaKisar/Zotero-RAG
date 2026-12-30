@@ -147,6 +147,7 @@ def test_ask_streams_progress_then_the_answers(client, tmp_path):
     assert stream[0] == {"type": "progress", "stage": "rerank", "message": "half", "fraction": 0.5}
     run, [answer] = stream[-1]["result"]["run"], stream[-1]["result"]["answers"]
     assert stream[-1]["type"] == "done"
+    assert stream[-1]["result"]["title"] == "What"
     assert (answer["text"], answer["page"], answer["start"], answer["has_pdf"]) == ("42", 3, 6, True)
     assert client.get(f"/api/answers/{run}/0/Paper").headers["content-type"] == "application/pdf"
     assert client.get(f"/api/answers/{run}/1/Paper").status_code == 404
