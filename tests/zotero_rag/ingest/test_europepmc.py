@@ -121,6 +121,20 @@ def test_nothing_typed_reaches_europe_pmc_s_syntax(server, topic, expected):
     assert queries(server) == expected
 
 
+@pytest.mark.parametrize("text, by_author, expected", [
+    ("doi: 10.1371/journal.pone.0000308", False, '(DOI:"10.1371/journal.pone.0000308")'),
+    ("http://dx.doi.org/10.1016/S0140-6736(20)30183-5", True, '(DOI:"10.1016/S0140-6736(20)30183-5")'),
+    ("Walker, M.P.", True, '(AUTH:"walker mp")'),
+    ('Sato" OR SRC:MED', True, '(AUTH:"sato or src med")'),
+    ('10.1371/x" OR SRC:MED', True, '(AUTH:"101371 x or src med")'),
+])
+def test_a_doi_or_an_author_takes_one_search(server, text, by_author, expected):
+    archive(server)
+    server.reply = answer("PMC11")
+    assert ids(europepmc.search(text, by_author)[1]) == ["PMC11"]
+    assert queries(server) == [expected]
+
+
 def test_a_paper_whose_pdf_the_archive_lacks_is_not_shown(server):
     archive(server, PMC11=listing(), PMC12=listing("PMC12.1/PMC12.1.xml", "PMC12.1/extra.pdf"))
     server.reply = answer(*TEN)

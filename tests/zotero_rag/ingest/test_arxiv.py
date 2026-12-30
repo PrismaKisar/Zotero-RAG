@@ -49,6 +49,8 @@ def server(web, monkeypatch):
     ("arxiv.org/abs/2005.11401?context=cs#comments", "2005.11401"),
     ("https://arxiv.org/html/2411.18583v1", "2411.18583v1"),
     ("https://doi.org/10.48550/arXiv.2005.11401", "2005.11401"),
+    ("10.48550/arXiv.2005.11401", "2005.11401"),
+    ("doi:10.48550/arXiv.2005.11401v2", "2005.11401v2"),
     ("arXiv:2005.11401", "2005.11401"),
     ("arXiv: 2005.11401", "2005.11401"),
     ("  2005.11401\n", "2005.11401"),
@@ -208,6 +210,29 @@ def test_a_search_with_few_titles_is_completed_with_its_keywords(server):
     assert queries(server) == ['ti:"how to evaluate the retrieval of retrieval"', "all:evaluate AND all:retrieval"]
     assert total == 535
     assert [paper.reference.arxiv_id for paper in papers] == ["2005.00003v1", *TEN[:3], *TEN[4:]]
+
+
+def test_a_link_gives_its_paper_that_is_then_added_without_asking_again(server):
+    total, papers = arxiv.search("https://arxiv.org/abs/2005.11401")
+    assert (total, [paper.reference.arxiv_id for paper in papers]) == (1, ["2005.11401v4"])
+    assert arxiv.lookup(["2005.11401v4"]) == papers
+    assert [path for path, *_ in server.requests] == ["/api/query?id_list=2005.11401"]
+
+
+def test_a_link_to_a_paper_arxiv_does_not_have_finds_nothing(server):
+    server.reply = (200, feed(), {})
+    assert arxiv.search("2601.99999") == (0, [])
+
+
+@pytest.mark.parametrize("text, by_author, expected", [
+    ("https://doi.org/10.1103/PhysRevLett.116.061102", False, 'doi:"10.1103/PhysRevLett.116.061102"'),
+    ("10.1103/PhysRevLett.116.061102", True, 'doi:"10.1103/PhysRevLett.116.061102"'),
+    ("van der Maaten, Laurens", True, 'au:"van der maaten laurens"'),
+    ('Müller" OR all:x', True, 'au:"müller or all x"'),
+])
+def test_a_doi_or_an_author_takes_one_search(server, text, by_author, expected):
+    assert arxiv.search(text, by_author)[0] == 1
+    assert queries(server) == [expected]
 
 
 @pytest.mark.parametrize("topic, expected", [

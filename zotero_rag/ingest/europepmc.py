@@ -72,21 +72,31 @@ def _pdf(pmcid: str) -> str | None:
     return _pdfs[pmcid]
 
 
-def search(topic: str) -> tuple[int, list[Paper]]:
-    """How many open papers match the topic, and the first 10 in Europe PMC's order, less those without a PDF.
+def _queries(text: str, by_author: bool) -> list[str]:
+    """What to ask Europe PMC for a DOI, an author's name or a topic, one query after the other.
 
-    First those with the topic in their title; while they are fewer than 10, those with
+    For a topic, first those with the topic in their title; while they are fewer than 10, those with
     all of its words in the title, then in title and abstract. In the full text, loose
     words match almost anything. Nothing typed reaches Europe PMC's syntax.
+    """
+    if paper_doi := online.doi(text):
+        return [f'DOI:"{paper_doi}"']
+    words, keywords = topic_words(text)
+    if not words:
+        return []
+    if by_author:  # initials go together there: "Walker MP"
+        return [f'AUTH:"{" ".join(topic_words(text.replace(".", ""))[0])}"']
+    everywhere = lambda field: " AND ".join(f'{field}:"{word}"' for word in keywords)
+    return [f'TITLE:"{" ".join(words)}"', *([everywhere("TITLE"), everywhere("TITLE_ABS")] if keywords else [])]
+
+
+def search(text: str, by_author: bool = False) -> tuple[int, list[Paper]]:
+    """How many open papers match, and the first 10 in Europe PMC's order, less those without a PDF.
+
     A paper whose PDF could not be checked is left out too; it is an error only if none is left.
     """
-    words, keywords = topic_words(topic)
-    if not words:
-        return 0, []
-    everywhere = lambda field: " AND ".join(f'{field}:"{word}"' for word in keywords)
-    queries = [f'TITLE:"{" ".join(words)}"', *([everywhere("TITLE"), everywhere("TITLE_ABS")] if keywords else [])]
     total, papers = 0, {}
-    for query in dict.fromkeys(queries):
+    for query in dict.fromkeys(_queries(text, by_author)):
         matching, more = _query(query)
         total = max(total, matching)
         for paper in more:

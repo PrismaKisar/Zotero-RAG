@@ -96,8 +96,9 @@ class EuropePmcPapers(BaseModel):
     ids: list[Annotated[str, Field(pattern="^PMC[0-9]{1,12}$")]] = Field(min_length=1, max_length=10)
 
 
-class Topic(BaseModel):
-    text: str = Field(max_length=300)
+class PaperSearch(BaseModel):
+    text: str = Field(max_length=300)  # a topic, a DOI, a link or, with by_author, a name
+    by_author: bool = False
 
 
 class Highlight(BaseModel):
@@ -458,16 +459,16 @@ def found(paper: Paper, paper_id: str) -> dict:
 
 
 @app.post("/api/arxiv/search")
-def search_arxiv(body: Topic) -> dict:
-    """The papers on a topic. No lock: it answers while the pipeline works."""
-    total, papers = arxiv.search(body.text)
+def search_arxiv(body: PaperSearch) -> dict:
+    """The papers that match. No lock: it answers while the pipeline works."""
+    total, papers = arxiv.search(body.text, body.by_author)
     return {"total": total, "papers": [found(p, p.reference.arxiv_id) for p in papers]}
 
 
 @app.post("/api/europepmc/search")
-def search_europepmc(body: Topic) -> dict:
-    """The open papers on a topic, as for arXiv."""
-    total, papers = europepmc.search(body.text)
+def search_europepmc(body: PaperSearch) -> dict:
+    """The open papers that match, as for arXiv."""
+    total, papers = europepmc.search(body.text, body.by_author)
     return {"total": total, "papers": [found(p, p.reference.pmcid) for p in papers]}
 
 
@@ -475,8 +476,8 @@ def search_europepmc(body: Topic) -> dict:
 def index_arxiv(body: ArxivPapers):
     ids = list(dict.fromkeys(arxiv.arxiv_id(text) for text in body.ids))
     if None in ids:
-        raise HTTPException(422, "This is not a link to an arXiv paper.")
-    return index_online(ids, arxiv, "arxiv_id", "arXiv has no paper {}. Check the link.")
+        raise HTTPException(422, "This is not an arXiv paper.")
+    return index_online(ids, arxiv, "arxiv_id", "arXiv has no paper {}.")
 
 
 @app.post("/api/index/europepmc")
@@ -491,7 +492,6 @@ def index_online(ids: list[str], source, id_field: str, missing: str):
     ``missing`` what to say of an id it does not have.
     The pipeline is locked only to index: questions are answered during the downloads.
     Once the source refuses or stops answering, the papers left are named and not asked for.
-    With one paper, the ``lookup`` progress event carries its title, once it is known.
     """
     bare = arxiv.unversioned  # the others' ids have no version, and stay as they are
 
@@ -506,9 +506,6 @@ def index_online(ids: list[str], source, id_field: str, missing: str):
         if wanted:
             require_grobid()  # before a download that would be lost
             papers = source.lookup(wanted)
-        if len(ids) == 1:
-            for title in [*known, *(paper.title for paper in papers if paper)]:
-                progress("lookup", 0, 1, title)
 
         total, failed, down, untried = UpsertResult(), [], False, []
         for done, (paper_id, paper) in enumerate(zip(wanted, papers, strict=True)):

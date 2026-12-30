@@ -21,6 +21,8 @@ PDF_SECONDS = 180  # a 20 MB paper at 1 Mbit/s
 MAX_MB = 100
 RESULTS = 10  # of a search
 
+DOI = re.compile(r"(?:(?:https?://)?(?:dx\.)?doi\.org/|doi: ?)?(10\.\d{4,9}/[-.;()/:<>\w]+)", re.IGNORECASE | re.ASCII)
+
 FUNCTION_WORDS = {
     "a", "about", "after", "against", "all", "also", "am", "an", "and", "any", "are", "as", "at", "be", "been",
     "before", "being", "between", "both", "but", "by", "can", "could", "did", "do", "does", "during", "each",
@@ -52,6 +54,12 @@ def topic_words(topic: str) -> tuple[list[str], list[str]]:
     """The words typed, and those that say something, each once. Quotes, brackets and operators are left out."""
     words = re.findall(r"\w+", unicodedata.normalize("NFC", topic.lower()))  # an accent may come apart
     return words, [word for word in dict.fromkeys(words) if word not in FUNCTION_WORDS]
+
+
+def doi(text: str) -> str | None:
+    """The DOI typed, bare or in a link; None if the text is anything else."""
+    match = DOI.fullmatch(text.strip())
+    return match[1] if match else None
 
 
 class Service:

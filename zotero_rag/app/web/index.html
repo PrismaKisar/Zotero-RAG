@@ -282,6 +282,7 @@ footer.row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px
 .pdfs .rest { padding: 10px; }
 .pdfs .none .btn { margin: 14px auto 0; color: var(--text); }
 .list-tools select { flex: 0 1 42%; }
+.list-tools select:first-child { flex: none; }
 #source-name:focus { outline: none; }
 .drop-overlay {
   position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; pointer-events: none;
@@ -369,7 +370,7 @@ dialog .toasts { position: absolute; width: calc(100% - 32px); }
       <form class="composer" id="composer">
         <button type="button" class="btn plain icon" data-upload title="Add PDFs to the library" aria-label="Add PDFs to the library"><svg><use href="#i-clip"/></svg></button>
         <input type="file" id="files" accept="application/pdf,.pdf" multiple hidden>
-        <textarea id="question" rows="1" placeholder="Ask, or paste an arXiv link" aria-label="Question"></textarea>
+        <textarea id="question" rows="1" placeholder="Ask your papers" aria-label="Question"></textarea>
         <button class="btn primary icon send" id="send" aria-label="Ask" title="Ask" disabled><svg><use href="#i-up"/></svg></button>
       </form>
       <p class="fine" id="fine"></p>
@@ -410,9 +411,9 @@ dialog .toasts { position: absolute; width: calc(100% - 32px); }
     <li><button data-source="zotero"><svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><polygon fill="#db2c3a" points="13.863 2.73 13.027 1 2.137 1 2.137 3.8 2.137 3.921 8.822 3.921 1.289 13.233 2.137 15 13.863 15 13.863 12.142 13.863 12.021 6.448 12.021 13.863 2.73"/></svg>
       <span>Zotero<small id="zotero-state">Checking…</small></span><svg><use href="#i-chevron"/></svg></button></li>
     <li><button data-source="arxiv"><svg class="mark" viewBox="0 0 17.732 24.269" aria-hidden="true"><path d="M573.549,280.916l2.266,2.738,6.674-7.84c.353-.47.52-.717.353-1.117a1.218,1.218,0,0,0-1.061-.748h0a.953.953,0,0,0-.712.262Z" transform="translate(-566.984 -271.548)" fill="#bdb9b4"/><path d="M579.525,282.225l-10.606-10.174a1.413,1.413,0,0,0-.834-.5,1.09,1.09,0,0,0-1.027.66c-.167.4-.047.681.319,1.206l8.44,10.242h0l-6.282,7.716a1.336,1.336,0,0,0-.323,1.3,1.114,1.114,0,0,0,1.04.69A.992.992,0,0,0,571,293l8.519-7.92A1.924,1.924,0,0,0,579.525,282.225Z" transform="translate(-566.984 -271.548)" fill="#b31b1b"/><path d="M584.32,293.912l-8.525-10.275,0,0L573.53,280.9l-1.389,1.254a2.063,2.063,0,0,0,0,2.965l10.812,10.419a.925.925,0,0,0,.742.282,1.039,1.039,0,0,0,.953-.667A1.261,1.261,0,0,0,584.32,293.912Z" transform="translate(-566.984 -271.548)" fill="#bdb9b4"/></svg>
-      <span>arXiv<small>Search by topic or paste a link</small></span><svg><use href="#i-chevron"/></svg></button></li>
+      <span>arXiv<small>Search by topic, author, DOI or link</small></span><svg><use href="#i-chevron"/></svg></button></li>
     <li><button data-source="europepmc"><img class="mark" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAA2hpVFh0WE1MOmNvbS5hZG9iZS54bXAAAAAAADw/eHBhY2tldCBiZWdpbj0i77u/IiBpZD0iVzVNME1wQ2VoaUh6cmVTek5UY3prYzlkIj8+IDx4OnhtcG1ldGEgeG1sbnM6eD0iYWRvYmU6bnM6bWV0YS8iIHg6eG1wdGs9IkFkb2JlIFhNUCBDb3JlIDUuMy1jMDExIDY2LjE0NTY2MSwgMjAxMi8wMi8wNi0xNDo1NjoyNyAgICAgICAgIj4gPHJkZjpSREYgeG1sbnM6cmRmPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5LzAyLzIyLXJkZi1zeW50YXgtbnMjIj4gPHJkZjpEZXNjcmlwdGlvbiByZGY6YWJvdXQ9IiIgeG1sbnM6eG1wTU09Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC9tbS8iIHhtbG5zOnN0UmVmPSJodHRwOi8vbnMuYWRvYmUuY29tL3hhcC8xLjAvc1R5cGUvUmVzb3VyY2VSZWYjIiB4bWxuczp4bXA9Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC8iIHhtcE1NOk9yaWdpbmFsRG9jdW1lbnRJRD0ieG1wLmRpZDowMzgwMTE3NDA3MjA2ODExODIyQUREN0EzRjgyN0VEMCIgeG1wTU06RG9jdW1lbnRJRD0ieG1wLmRpZDpDMDEyQTYwNEZFNzIxMUUxODcwNDgzRkFFNjhBODMwRiIgeG1wTU06SW5zdGFuY2VJRD0ieG1wLmlpZDpDMDEyQTYwM0ZFNzIxMUUxODcwNDgzRkFFNjhBODMwRiIgeG1wOkNyZWF0b3JUb29sPSJBZG9iZSBQaG90b3Nob3AgQ1M2IChNYWNpbnRvc2gpIj4gPHhtcE1NOkRlcml2ZWRGcm9tIHN0UmVmOmluc3RhbmNlSUQ9InhtcC5paWQ6MDI4MDExNzQwNzIwNjgxMTgyMkFGNzc5QzM2NDYxRjciIHN0UmVmOmRvY3VtZW50SUQ9InhtcC5kaWQ6MDM4MDExNzQwNzIwNjgxMTgyMkFERDdBM0Y4MjdFRDAiLz4gPC9yZGY6RGVzY3JpcHRpb24+IDwvcmRmOlJERj4gPC94OnhtcG1ldGE+IDw/eHBhY2tldCBlbmQ9InIiPz7dd1IzAAADR0lEQVR42rSXW0gUYRTHz4yzF5WyJGotkoyK7gWpiVYUBZV0g3oofKhdIiKlFx+kHnosEnoptxuSRSX00JupJNnFgjU1uyhIW1ZKri65WhGYuzvT+eSbbXb3m9nZ2fHAj53b953/njnfOd9w1a9PQ4xtR04hW5FsZBRpQa67nA3PwWTjFAKsxAni1Hi+FilHIZNmCeAVxzcSOCd2HLkmi0e2ITVIJxJAQjRiHcgVep/TmlCgvzuQYzpFuzybc71FbQOH8Xgd4342JR+pQN4hZ5AmrQiU63IdFiF00wNjjz9cUHHOMvJcI42cRS0CmxImS0iE4MVWCL0dhCGON/K6TyJ5yD5kMjYCcxKNDta2Tzkn9lcSjebcTsTNegUBrVFS93cIPemLnNuMRUCZyHtiBbSpe8d/f7cr6tJ8Xkh19VXLvmUBblX/PT4QB0ejrq22pKcqYAUtdBEBpNLdYSa+51vU+XLBDgsFqxk16KByFRA7QX+PRkXA+yNyvEZIhxJbhllFsChWwCQtRvdpXShAcgT/b1gk2Lm1FhvkpFnBRMuLFSBbC9b6lv8FYEYY7Nrl1KBlxfYCNfsJ02PjegV8mSYB/VMBliQJLHXeqDvDl3YpT910f2C2kXkrNCuKo7KZdz275w+21kMPNtoJrEoZHAercFSpTYItVgl449nxUDMC6HwxHj4AScpfcBm76nB/fJtL4+D8TBEcaUk7f4+sJ6ucKQBtCS3PDnIy+2MHZNSdY840D0NwO0uEucmJ2I00qyUhT2uBQ74wtqwAwoWlzJlGRAmqfvGkZei1Gtm5moBDSGGco/3lIK4sZsczLMHTCV0d8hFSqbYnlK2M2ZR4HobLzkK4aC9mTnzmNWtvU0mAriIHlJsRtSQcIiVYa7ZZ3m7IbLoF4PsUlQuN2cyNSjdSRRte/E6LIWCC7DkSBhPHZX3tBXvvKxAG+iAz4JNepI+TsX+Qz4iHLrWXNAKgV4BPmYBJ2CAu39xUvgtk6zRYWAyNYwmoNyjA0DjWKyAlpR3ZkMQ8XXTpRrIw6FxqOAJhhHz1+HU6H6HPi2a9AmJkfZUgbxKMJ9+AxfR5MFOALGIjLUwNpEfR6Pjo+RG6r+tPpSf/E2AASaL6YzHNq8gAAAAASUVORK5CYII=">
-      <span>Europe PMC<small>Search medicine and biology papers</small></span><svg><use href="#i-chevron"/></svg></button></li>
+      <span>Europe PMC<small>Medicine and biology, by topic, author or DOI</small></span><svg><use href="#i-chevron"/></svg></button></li>
   </ul>
   <div class="pane" id="zotero" hidden>
     <section class="list-tools">
@@ -443,7 +444,7 @@ dialog .toasts { position: absolute; width: calc(100% - 32px); }
 
 <template id="t-search">
   <div class="pane" hidden>
-    <section class="list-tools"><input type="search"><button class="btn" disabled>Search</button></section>
+    <section class="list-tools"><select aria-label="Search by"><option>Topic</option><option value="author">Author</option></select><input type="search"><button class="btn" disabled>Search</button></section>
     <ul class="pdfs"></ul>
     <footer><button class="btn primary" disabled>Add papers</button></footer>
   </div>
@@ -579,7 +580,7 @@ function welcome() {
   const [heading, ...line] = titles === null ? ["Getting ready"]
     : titles.length ? ["What are you looking for in your papers?", `${plural(titles.length, "PDF")} in your library · `,
                        el("button", { className: "link", textContent: "manage", onclick: openLibrary })]
-    : ["Start with a few papers", "You can also drop PDFs anywhere on this page, or paste an arXiv link above."];
+    : ["Start with a few papers", "You can also drop PDFs anywhere on this page."];
   $("#fine").replaceChildren(...line);
   const box = el("div", { className: "welcome" }, el("h1", { textContent: heading }));
   if (!titles?.length || grobid === false) box.append(services());
@@ -867,7 +868,7 @@ function newChat() {
   $("#question").focus();
 }
 
-/** Run one streamed operation as a new exchange in the thread; resolves to whether it succeeded. */
+/** Run one streamed operation as a new exchange in the thread. */
 async function exchange(userContent, label, run) {
   busy = true;
   updateSend();
@@ -883,10 +884,8 @@ async function exchange(userContent, label, run) {
   scrollDown();
   try {
     await run(body, progress.update);
-    return true;
   } catch (error) {
     body.append(notes([{ level: "error", text: error.message }]));
-    return false;
   } finally {
     progress.remove();
     announce([...body.querySelectorAll(".lead, .notes li, .ready")].map((node) => node.textContent).join(" "));
@@ -898,13 +897,9 @@ async function exchange(userContent, label, run) {
 
 // ---- Ask --------------------------------------------------------------
 const question = $("#question");
-// One link or id of an arXiv paper and nothing else; the server has the same pattern (ingest/arxiv.py).
-const ARXIV = /^(?:(?:https?:\/\/)?(?:(?:www\.|export\.)?arxiv\.org\/(?:abs|pdf|html)\/|doi\.org\/10\.48550\/arxiv\.)|arxiv: ?)?((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?)(?:\.pdf)?\/?(?:[?#]\S*)?$/i;
 
 function updateSend() {
-  const text = question.value.trim(), send = $("#send");
-  send.disabled = busy || !text;
-  send.title = send.ariaLabel = ARXIV.test(text) ? "Add to library" : "Ask";
+  $("#send").disabled = busy || !question.value.trim();
 }
 question.oninput = () => {
   question.style.height = "auto";
@@ -941,8 +936,6 @@ $("#composer").onsubmit = (event) => {
   event.preventDefault();
   const text = question.value.trim();
   if (!text || busy) return;
-  if (ARXIV.test(text)) return addFromArxiv(question);
-  if (text.split(/\s+/).every((word) => ARXIV.test(word))) return toast("Paste one arXiv link at a time.", "warning");
   question.value = "";
   question.oninput();
   const titles = [...scope];
@@ -955,22 +948,16 @@ $("#composer").onsubmit = (event) => {
 };
 
 // ---- Indexing ---------------------------------------------------------
-/** Add papers as an exchange; undefined if it cannot start, else resolves to whether it succeeded. */
+/** Add papers as an exchange; undefined if it cannot start. */
 function index(sources, url, payload, label = "Preparing") {
   if (busy) return void toast("Wait for the current operation to finish.");
   $("#library").close();
   $("#connectors").close();
   if (grobid === false) return void toast("GROBID is not running yet: PDFs can be added once it is ready.", "error");
-  const chips = fileChips(sources);
-  return exchange(chips, label, async (body, update) => {
+  return exchange(fileChips(sources), label, async (body, update) => {
     let report;
     try {
-      report = await stream(url, payload, (event) => {
-        if (event.stage === "lookup") {  // the one paper's title, now known
-          sources = [event.message];
-          chips.replaceChildren(...fileChips(sources).children);
-        } else update(event);
-      });
+      report = await stream(url, payload, update);
     } finally {
       await loadLibrary();  // a run that stops midway has indexed some papers
     }
@@ -983,19 +970,6 @@ function index(sources, url, payload, label = "Preparing") {
       question.focus();
     }
   });
-}
-
-/** Add the paper whose link is in `field`. It leaves the field when the work starts; if it fails, it is in the question box. */
-async function addFromArxiv(field) {
-  const link = field.value.trim(), [, id] = link.match(ARXIV);
-  const running = index([`arXiv:${id}`], "/api/index/arxiv", { ids: [id] }, "Contacting arXiv");
-  if (!running) return;
-  field.value = "";
-  field.oninput();
-  question.focus();  // sent with the button, which is now disabled
-  if (await running || question.value) return;
-  question.value = link;
-  question.oninput();
 }
 
 function upload(files) {
@@ -1299,16 +1273,15 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !busy && Date.now() - looked > 60000) loadZotero();
 });
 
-// ---- arXiv and Europe PMC: search a topic, tick, add
-/** The pane of one of them. `papers` is what it calls its papers, `page` a paper's page there; `link` tells a link to a paper; `searching` is said meanwhile. */
-function searchPane(id, { name, papers, placeholder, page, searching, link = null }) {
+// ---- arXiv and Europe PMC: search, tick, add
+/** The pane of one of them. `papers` is what it calls its papers, `page` a paper's page there; `exact` names what finds one paper; `searching` is said meanwhile. */
+function searchPane(id, { name, papers, page, exact, searching }) {
   const pane = $("#t-search").content.firstElementChild.cloneNode(true);
-  const topic = $("input", pane), go = $("section button", pane), list = $("ul", pane), add = $("footer button", pane);
+  const by = $("select", pane), topic = $("input", pane), go = $("section button", pane), list = $("ul", pane), add = $("footer button", pane);
   let found = null, matching = 0;  // what the last search gave, and how many papers match in all
   let problem = "";    // why it gave nothing, shown in the list's place
-  let pending = null;  // the topic being searched; an answer to any other is late, and ignored
+  let pending = null;  // the search under way; an answer to any other is late, and ignored
   const picked = new Set();  // the ids ticked
-  topic.placeholder = topic.ariaLabel = placeholder;
   $("#connectors").append(pane);
 
   function render() {
@@ -1347,19 +1320,20 @@ function searchPane(id, { name, papers, placeholder, page, searching, link = nul
     render();
   }
 
-  async function search(text) {
-    if (text === pending) return;
-    pending = text;
+  async function search(text, by_author) {
+    const asked = JSON.stringify({ text, by_author });
+    if (asked === pending) return;
+    pending = asked;
     forget();
     let results = [], reason = "";
     try {
-      const answer = await api(`/api/${id}/search`, { method: "POST", json: { text } });
-      if (text !== pending) return;
+      const answer = await api(`/api/${id}/search`, { method: "POST", json: { text, by_author } });
+      if (asked !== pending) return;
       ({ papers: results, total: matching } = answer);
       if (!results.length) reason = matching ? "Papers match, but none of the first ones has a PDF that Glisk can add. Try different words."
-        : `No ${papers} on ${name} matches. Try fewer or different words.`;
+        : `No ${papers} on ${name} matches. Check the spelling, or try different words.`;
     } catch (error) {
-      if (text !== pending) return;
+      if (asked !== pending) return;
       reason = error.message;
     }
     pending = null;
@@ -1370,19 +1344,18 @@ function searchPane(id, { name, papers, placeholder, page, searching, link = nul
     list.scrollTop = 0;
   }
 
+  by.onchange = () => {
+    topic.placeholder = topic.ariaLabel = by.value === "author" ? "Author's name" : `Topic, ${exact}`;
+  };
+  by.onchange();
   topic.oninput = () => {
     const text = topic.value.trim();
     go.disabled = !text;
-    go.textContent = link?.test(text) ? "Add" : "Search";
     if (text) return;
     pending = null;
     forget();
   };
-  go.onclick = () => {
-    const text = topic.value.trim();
-    if (link?.test(text)) addFromArxiv(topic);
-    else search(text);
-  };
+  go.onclick = () => search(topic.value.trim(), by.value === "author");
   topic.onkeydown = (event) => { if (event.key === "Enter" && !event.isComposing) go.click(); };
   add.onclick = () => {
     const chosen = found.filter((paper) => picked.has(paper.id));
@@ -1396,9 +1369,9 @@ function searchPane(id, { name, papers, placeholder, page, searching, link = nul
       : `Sent to ${name} only when you search.` };
 }
 const searches = {
-  arxiv: searchPane("arxiv", { name: "arXiv", papers: "paper", placeholder: "Topic or arXiv link", page: "https://arxiv.org/abs/",
-    searching: "Searching arXiv…", link: ARXIV }),
-  europepmc: searchPane("europepmc", { name: "Europe PMC", papers: "open paper", placeholder: "Topic", page: "https://europepmc.org/articles/",
+  arxiv: searchPane("arxiv", { name: "arXiv", papers: "paper", page: "https://arxiv.org/abs/", exact: "DOI or arXiv link",
+    searching: "Searching arXiv…" }),
+  europepmc: searchPane("europepmc", { name: "Europe PMC", papers: "open paper", page: "https://europepmc.org/articles/", exact: "or DOI",
     searching: "Searching Europe PMC and checking the PDFs…" }),
 };
 

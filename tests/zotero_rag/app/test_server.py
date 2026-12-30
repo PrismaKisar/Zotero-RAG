@@ -1,7 +1,6 @@
 """The HTTP API, run in-process on a stand-in pipeline."""
 
 import json
-import re
 import sqlite3
 import time
 import types
@@ -391,10 +390,10 @@ def texts(stream):
     return [(notice["level"], notice["text"]) for notice in stream[-1]["result"]]
 
 
-def test_an_arxiv_link_is_downloaded_and_indexed_under_arxiv_s_metadata(client, arxiv):
-    stream = add_from_arxiv(client, "https://arxiv.org/abs/2005.11401")
+def test_an_arxiv_paper_is_downloaded_and_indexed_under_arxiv_s_metadata(client, arxiv):
+    stream = add_from_arxiv(client, "2005.11401")
     assert [(e["stage"], e["message"]) for e in stream[:-1]] == [
-        ("lookup", "RAG"), ("download", "RAG"), ("encoding", "half")]
+        ("download", "RAG"), ("encoding", "half")]
     assert texts(stream) == [("success", "Added 1 PDF.")]
     assert (arxiv.asked, arxiv.downloaded) == ([["2005.11401"]], [RAG_ID])
     [item] = server.state["rag"].items
@@ -418,7 +417,7 @@ def test_one_arxiv_paper_failing_is_named_and_the_others_are_added(client, arxiv
     assert texts(add_from_arxiv(client, *PAPERS, "2601.99999")) == [
         ("success", "Added 1 PDF."),
         ("warning", "Not added: “RAG”: arXiv has no PDF for this paper."),
-        ("warning", "arXiv has no paper 2601.99999. Check the link."),
+        ("warning", "arXiv has no paper 2601.99999."),
         ("warning", "Not added: “Qasper”: its text could not be read.")]
 
 
@@ -427,13 +426,15 @@ def test_once_arxiv_refuses_the_papers_left_are_named_and_not_asked_for(client, 
     assert texts(add_from_arxiv(client, *PAPERS, "2601.99999")) == [
         ("success", "Added 1 PDF."),
         ("warning", "Not added: “Qasper”: arXiv is refusing requests for now."),
-        ("warning", "arXiv has no paper 2601.99999. Check the link."),
+        ("warning", "arXiv has no paper 2601.99999."),
         ("warning", "Not tried: “Attention”.")]
     assert arxiv.downloaded == [RAG_ID, QASPER_ID]
 
 
-@pytest.mark.parametrize("ids", [["https://evil.example/abs/2005.11401"], [RAG_ID, "x"], [], ["2005.11401"] * 11])
-def test_something_else_than_arxiv_papers_is_refused_without_contacting_it(client, arxiv, ids):
+@pytest.mark.parametrize("ids", [
+    [], [RAG_ID] * 11, [RAG_ID, "x"], ["https://evil.example/abs/2005.11401"], ["２００５.11401"],
+    ["2005.11401&x=1"], ["../2005.11401"]])
+def test_only_arxiv_ids_are_accepted(client, arxiv, ids):
     assert client.post("/api/index/arxiv", json={"ids": ids}).status_code == 422
     assert arxiv.asked == []
 
@@ -442,7 +443,6 @@ def test_an_arxiv_paper_already_indexed_is_not_downloaded(client, arxiv):
     rag = server.rag()
     rag.titles, rag.arxiv_ids = ["My file", "Qasper"], {"My file": RAG_ID}
     assert add_from_arxiv(client, "2005.11401v1") == [
-        {"type": "progress", "stage": "lookup", "message": "My file", "fraction": 0.0},
         {"type": "done", "result": [{"level": "info", "text": "Already in your library: “My file”."}]}]
     assert arxiv.asked == []
 
@@ -464,7 +464,7 @@ def test_the_one_arxiv_paper_failing_is_an_error(client, arxiv):
     arxiv.broken = {RAG_ID}
     assert error(QASPER_ID) == {"type": "error", "message": "Not added: “Qasper”: its text could not be read."}
     assert error(RAG_ID) == {"type": "error", "message": "Not added: “RAG”: arXiv has no PDF for this paper."}
-    assert error("2601.99999") == {"type": "error", "message": "arXiv has no paper 2601.99999. Check the link."}
+    assert error("2601.99999") == {"type": "error", "message": "arXiv has no paper 2601.99999."}
 
 
 def test_arxiv_is_not_contacted_while_grobid_is_down(client, arxiv, monkeypatch):
@@ -474,14 +474,14 @@ def test_arxiv_is_not_contacted_while_grobid_is_down(client, arxiv, monkeypatch)
 
 
 def test_arxiv_is_searched_even_while_the_pipeline_works(client, arxiv, monkeypatch):
-    monkeypatch.setattr(server.arxiv, "search", lambda topic: (9318, [arxiv.papers["2005.11401"]]))
+    monkeypatch.setattr(server.arxiv, "search", lambda text, by_author: (9318, [arxiv.papers["2005.11401"]]))
     with server.LOCK:
         assert client.post("/api/arxiv/search", json={"text": "retrieval"}).json() == {"total": 9318, "papers": [
             {"id": RAG_ID, "title": "RAG", "cite": "Lewis, 2020", "abstract": "About RAG"}]}
 
 
 def test_a_failed_search_says_why(client, monkeypatch):
-    def refused(topic):
+    def refused(text, by_author):
         raise SourceError("arXiv is refusing requests for now.")
     monkeypatch.setattr(server.arxiv, "search", refused)
     answer = client.post("/api/arxiv/search", json={"text": "retrieval"})
@@ -496,7 +496,7 @@ def europepmc(monkeypatch):
     fake = types.SimpleNamespace(asked=[], downloaded=[], papers=papers)
     monkeypatch.setattr(server.europepmc, "lookup", lambda ids: fake.asked.append(ids) or [papers.get(i) for i in ids])
     monkeypatch.setattr(server.europepmc, "download", lambda i: fake.downloaded.append(i) or b"%PDF-1")
-    monkeypatch.setattr(server.europepmc, "search", lambda topic: (394, list(papers.values())))
+    monkeypatch.setattr(server.europepmc, "search", lambda text, by_author: (0, []) if by_author else (394, list(papers.values())))
     return fake
 
 
@@ -504,6 +504,7 @@ def test_europe_pmc_papers_are_found_and_added_under_its_metadata(client, europe
     found = client.post("/api/europepmc/search", json={"text": "sleep"}).json()
     assert found["total"] == 394
     assert found["papers"][0] == {"id": "PMC1", "title": "Sleep", "cite": "Sato, 2021", "abstract": "About Sleep"}
+    assert client.post("/api/europepmc/search", json={"text": "sleep", "by_author": True}).json()["total"] == 0
     stream = events(client.post("/api/index/europepmc", json={"ids": ["PMC1", "PMC2", "PMC1", "PMC3"]}))
     assert texts(stream) == [("success", "Added 2 PDFs."), ("warning", "Europe PMC has no open paper PMC3.")]
     assert (europepmc.asked, europepmc.downloaded) == ([["PMC1", "PMC2", "PMC3"]], ["PMC1", "PMC2"])
@@ -522,12 +523,6 @@ def test_a_europe_pmc_paper_already_indexed_is_not_downloaded(client, europepmc)
 def test_only_pubmed_central_ids_are_accepted(client, europepmc, ids):
     assert client.post("/api/index/europepmc", json={"ids": ids}).status_code == 422
     assert europepmc.asked == []
-
-
-def test_the_page_and_the_server_tell_an_arxiv_link_the_same_way():
-    page = (server.WEB / "index.html").read_text(encoding="utf-8")
-    [pattern] = re.findall(r"const ARXIV = /\^(.*)\$/i;", page)
-    assert pattern.replace("\\/", "/") == server.arxiv.LINK.pattern
 
 
 def test_the_settings_are_not_exposed_to_the_page():

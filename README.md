@@ -6,7 +6,7 @@ A question-answering system for your uploaded PDFs, Zotero library, arXiv or Eur
 
 **3-Stage RAG Pipeline**: Qdrant Retrieval → CrossEncoder reranking → Extractive QA
 
-- **Flexible PDF sources**: PDF upload, Zotero library selection, an arXiv link, or a search on arXiv or Europe PMC
+- **Flexible PDF sources**: PDF upload, Zotero library selection, or a search on arXiv or Europe PMC
 - GROBID sentence-level parsing with coordinates for precise PDF highlighting
 - Dense + Sparse retrieval with Qdrant hybrid search
 - Fixed pipeline settings, measured on benchmarks rather than tuned per question
@@ -195,9 +195,6 @@ moves it elsewhere (the Docker image sets it to a mounted volume).
 - With no PDFs yet, the page offers **Add from Zotero**, **Upload PDFs** and **Search arXiv**;
   adding papers needs GROBID, which takes a minute to start
 - **Upload**: drop PDFs anywhere on the page, or use the clip next to the question box
-- **An arXiv link**: paste the link or id of one paper in the question box and press Enter: Glisk
-  downloads its PDF and takes title, authors and year from arXiv. A question that mentions
-  a link stays a question
 - **Connectors**, in the sidebar under Library, is where papers come from: open a source, search,
   tick and add. **Library** holds the papers you have
 - **Zotero** lists its papers that are not in your library yet, newest first: add them all, or
@@ -206,13 +203,13 @@ moves it elsewhere (the Docker image sets it to a mounted volume).
   are left out, and one that could not be added says why. Once some papers come from Zotero, the
   sidebar and the empty page tell you of the ones added since; one removed from Glisk but kept in
   Zotero is listed again
-- **arXiv**: search a topic and tick the papers you want, or paste a link. Topics and paper ids are
-  sent to arXiv only when you search or add. Thank you to arXiv for use of its open access
-  interoperability. This product was not reviewed or approved by, nor does it necessarily express or
-  reflect the policies or opinions of, arXiv.
-- **Europe PMC**: search medicine and biology papers by topic, tick and add. It lists only
-  open-access papers whose PDF Glisk can download. The topic is sent to Europe PMC only when you
-  search; the PDFs, and the check that they exist, are asked of PubMed Central's public archive
+- **arXiv**: search by topic or by author, or paste a DOI or an arXiv link, then tick and add.
+  What you type and the paper ids are sent to arXiv only when you search or add. Thank you to arXiv
+  for use of its open access interoperability. This product was not reviewed or approved by, nor does
+  it necessarily express or reflect the policies or opinions of, arXiv.
+- **Europe PMC**: search medicine and biology papers by topic, author or DOI, tick and add. It lists
+  only open-access papers whose PDF Glisk can download. What you type is sent to Europe PMC only when
+  you search; the PDFs, and the check that they exist, are asked of PubMed Central's public archive
 - **Google Scholar, PubMed, publishers' sites**: install [Zotero](https://www.zotero.org/download/), a separate free
   program, and its browser extension, Zotero Connector.
   [Save the paper](https://www.zotero.org/support/adding_items_to_zotero) with the extension, and it

@@ -17,9 +17,9 @@ ATOM = {"atom": "http://www.w3.org/2005/Atom", "opensearch": "http://a9.com/-/sp
 
 ARXIV = Service("arXiv", pause=3)  # the API's terms of use
 
-# The page has the same pattern (ARXIV in web/index.html), to tell a link from a question.
 LINK = re.compile(
-    r"(?:(?:https?://)?(?:(?:www\.|export\.)?arxiv\.org/(?:abs|pdf|html)/|doi\.org/10\.48550/arxiv\.)|arxiv: ?)?"
+    r"(?:(?:https?://)?(?:www\.|export\.)?arxiv\.org/(?:abs|pdf|html)/|arxiv: ?"
+    r"|(?:(?:https?://)?(?:dx\.)?doi\.org/|doi: ?)?10\.48550/arxiv\.)?"
     r"((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?/\d{7})(?:v\d+)?)(?:\.pdf)?/?(?:[?#]\S*)?",
     re.IGNORECASE | re.ASCII)
 
@@ -103,17 +103,26 @@ def _query(search_query: str) -> tuple[int, list[Paper]]:
     return int(total), papers
 
 
-def search(topic: str) -> tuple[int, list[Paper]]:
-    """How many papers match the topic, and the 10 most relevant.
+def search(text: str, by_author: bool = False) -> tuple[int, list[Paper]]:
+    """How many papers match, and the 10 most relevant.
 
-    Those with the topic in their title come first: a known title is found that way
+    A link, an id or a DOI gives its paper; anything else is an author's name or a topic.
+    For a topic, those with it in their title come first: a known title is found that way
     alone. Only if they are fewer than 10, those with all of its words anywhere
     follow; arXiv finds nothing for a function word. Quotes, brackets and operators
     never reach arXiv's syntax.
     """
-    words, keywords = topic_words(topic)
+    if paper_id := arxiv_id(text):
+        papers = [paper for paper in lookup([paper_id]) if paper]
+        _searched.update((paper.reference.arxiv_id, paper) for paper in papers)
+        return len(papers), papers
+    if journal_doi := online.doi(text):
+        return _query(f'doi:"{journal_doi}"')
+    words, keywords = topic_words(text)
     if not words:
         return 0, []
+    if by_author:
+        return _query(f'au:"{" ".join(words)}"')
     total, papers = _query(f'ti:"{" ".join(words)}"')
     if len(papers) < RESULTS and keywords:
         matching, more = _query(" AND ".join(f"all:{word}" for word in keywords))
